@@ -17,10 +17,14 @@ import BreakevenModal from '../components/BreakevenModal';
 
 import { PRESET_EV_CARS, PRESET_PETROL_CARS, DEFAULT_STANDARDS } from '../data/cars';
 import {
-  calculateHomeElectricityPrice,
   calculateEffectiveElectricityPrice,
   calculateAnnualRunningCosts
 } from '../utils/calculator';
+import {
+  getN1TariffBreakdown,
+  calculateConsumerHomePriceN1,
+  getTariffBandForHour
+} from '../utils/tariffs';
 import { formatCurrency } from '../utils/formatters';
 import { ArrowRight } from 'lucide-react';
 
@@ -47,7 +51,15 @@ export default function Home() {
   const [liveSpotPrice, setLiveSpotPrice] = useState(DEFAULT_STANDARDS.defaultSpotPriceDk1Kwh);
   const [isSpotManual, setIsSpotManual] = useState(false);
   const [hourlyData, setHourlyData] = useState([]);
-  const [priceMeta, setPriceMeta] = useState({ source: '', interval: '', isFallback: false, resolution: '' });
+  const [priceMeta, setPriceMeta] = useState({
+    source: '',
+    interval: '',
+    isFallback: false,
+    resolution: '',
+    danishMonth: new Date().getMonth() + 1,
+    danishHour: new Date().getHours()
+  });
+  const [tariffBandMode, setTariffBandMode] = useState('auto'); // 'auto' | 'low' | 'high' | 'peak'
   const [isLiveLoading, setIsLiveLoading] = useState(true);
   const [homeSharePercent, setHomeSharePercent] = useState(DEFAULT_STANDARDS.homeChargingPercent);
   const [showHourlyChart, setShowHourlyChart] = useState(false);
@@ -95,7 +107,9 @@ export default function Home() {
             source: data.source || '',
             interval: data.currentPrice?.interval || data.currentPrice?.hour || '',
             isFallback: Boolean(data.isFallback),
-            resolution: data.currentPrice?.resolution || ''
+            resolution: data.currentPrice?.resolution || '',
+            danishMonth: data.danishMonth ?? new Date().getMonth() + 1,
+            danishHour: data.danishHour ?? new Date().getHours()
           });
         }
       } catch (err) {
@@ -198,6 +212,7 @@ export default function Home() {
   const handleResetSpotPrice = () => {
     setSpotPriceDk1(liveSpotPrice);
     setIsSpotManual(false);
+    setTariffBandMode('auto');
   };
 
   const handlePriceAreaChange = (newArea) => {
@@ -205,9 +220,12 @@ export default function Home() {
     setIsSpotManual(false);
   };
 
-  const handleSelectHourPrice = (selectedSpot) => {
+  const handleSelectHourPrice = (selectedSpot, hourNumber) => {
     setSpotPriceDk1(Number(selectedSpot));
     setIsSpotManual(true);
+    if (typeof hourNumber === 'number') {
+      setTariffBandMode(getTariffBandForHour(hourNumber));
+    }
   };
 
   const handleSelectCarSideFromBar = (side) => {
@@ -221,11 +239,14 @@ export default function Home() {
 
   const spotInklMoms = Number((Math.max(0, spotPriceDk1) * 1.25).toFixed(2));
 
-  const homeElectricityPrice = calculateHomeElectricityPrice(
-    spotPriceDk1,
-    DEFAULT_STANDARDS.netTariffKwh,
-    DEFAULT_STANDARDS.stateTaxKwh
-  );
+  const tariffOptions = {
+    hourNum: priceMeta.danishHour ?? 12,
+    monthNum: priceMeta.danishMonth ?? 12,
+    bandOverride: tariffBandMode === 'auto' ? null : tariffBandMode
+  };
+
+  const activeTariff = getN1TariffBreakdown(tariffOptions);
+  const homeElectricityPrice = calculateConsumerHomePriceN1(spotPriceDk1, tariffOptions);
 
   const effectiveKwhPrice = calculateEffectiveElectricityPrice({
     homePriceKwh: homeElectricityPrice,
@@ -335,6 +356,9 @@ export default function Home() {
               isLiveLoading={isLiveLoading}
               priceArea={priceArea}
               priceMeta={priceMeta}
+              activeTariff={activeTariff}
+              tariffBandMode={tariffBandMode}
+              onChangeTariffBand={setTariffBandMode}
               onChangePriceArea={handlePriceAreaChange}
               onSpotPriceChange={handleSpotPriceChange}
               isSpotManual={isSpotManual}

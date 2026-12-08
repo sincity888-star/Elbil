@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Clock, ArrowDownRight } from 'lucide-react';
-import { formatPricePerKwh } from '../utils/formatters';
+import { formatPricePerKwh, formatNumber } from '../utils/formatters';
 
 export default function HourlyPriceChart({ hours = [], onSelectHourPrice, priceArea = 'DK1' }) {
   const [selectedHour, setSelectedHour] = useState(null);
@@ -139,9 +139,14 @@ export default function HourlyPriceChart({ hours = [], onSelectHourPrice, priceA
         }}
       >
         <div>
-          <div style={{ fontWeight: '800', fontSize: '0.84rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ fontWeight: '800', fontSize: '0.84rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <span>Kl. {activeDetail ? activeDetail.hour : 'Lige nu'}</span>
             {activeDetail?.isCurrent && <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>(Lige nu)</span>}
+            {activeDetail?.tariffLabel && (
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700' }}>
+                · {activeDetail.tariffLabel} ({formatNumber(activeDetail.n1TariffInclVat ?? 0, 2)} kr. N1)
+              </span>
+            )}
             {activeDetail?.isLowest && <span className="badge-ev">Billigst</span>}
           </div>
           <div style={{ color: 'var(--text-muted)', fontSize: '0.74rem', marginTop: '2px' }}>
@@ -153,7 +158,7 @@ export default function HourlyPriceChart({ hours = [], onSelectHourPrice, priceA
         {onSelectHourPrice && (
           <button
             type="button"
-            onClick={() => onSelectHourPrice(activeDetail?.spotPriceKwh ?? 0)}
+            onClick={() => onSelectHourPrice(activeDetail?.spotPriceKwh ?? 0, activeDetail?.hourNumber)}
             style={{
               background: selectedHour ? 'var(--ev-gradient)' : 'var(--bg-card)',
               border: selectedHour ? 'none' : '1px solid var(--border-strong)',

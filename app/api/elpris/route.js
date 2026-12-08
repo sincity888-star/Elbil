@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getN1TariffBreakdown, calculateConsumerHomePriceN1 } from '../../../utils/tariffs';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -53,6 +54,7 @@ function getDanishTimeParts(date = new Date()) {
   return {
     year,
     month,
+    monthNum: parseInt(month, 10),
     day,
     danishDateStr,
     nextDanishDateStr,
@@ -66,12 +68,22 @@ function getDanishTimeParts(date = new Date()) {
   };
 }
 
-function calcConsumerHomePrice(spotKwh) {
-  return Number(((Math.max(0, spotKwh) + 0.50 + 0.01) * 1.25).toFixed(2));
-}
-
 function calcSpotInklMoms(spotKwh) {
   return Number((Math.max(0, spotKwh) * 1.25).toFixed(2));
+}
+
+function buildHourEntry(dateKey, hourNum, avgSpot, monthNum) {
+  const tariff = getN1TariffBreakdown({ hourNum, monthNum });
+  return {
+    dateKey,
+    hour: `${String(hourNum).padStart(2, '0')}:00`,
+    hourNumber: hourNum,
+    spotPriceKwh: avgSpot,
+    consumerPriceHome: calculateConsumerHomePriceN1(avgSpot, { hourNum, monthNum }),
+    tariffBand: tariff.band,
+    tariffLabel: tariff.bandLabel,
+    n1TariffInclVat: tariff.n1TariffInclVat
+  };
 }
 
 function finalizeHours(rawHours, timeParts) {
@@ -112,20 +124,21 @@ async function fetchFromEnergiDataService(area, timeParts) {
     const quarterKey = r.TimeDK.slice(0, 16); // 'YYYY-MM-DDTHH:MM'
     const hourKey = r.TimeDK.slice(0, 13);    // 'YYYY-MM-DDTHH'
     const hourNum = parseInt(r.TimeDK.slice(11, 13), 10);
+    const tariff = getN1TariffBreakdown({ hourNum, monthNum: timeParts.monthNum });
 
     quarters.set(quarterKey, {
       quarterKey,
       interval: r.TimeDK.slice(11, 16),
       spotKwh,
-      consumerHomeKwh: calcConsumerHomePrice(spotKwh),
-      spotInklMomsKwh: calcSpotInklMoms(spotKwh)
+      consumerHomeKwh: calculateConsumerHomePriceN1(spotKwh, { hourNum, monthNum: timeParts.monthNum }),
+      spotInklMomsKwh: calcSpotInklMoms(spotKwh),
+      tariff
     });
 
     if (!hourMap.has(hourKey)) {
       hourMap.set(hourKey, {
         dateKey: hourKey,
         hourNumber: hourNum,
-        hourLabel: `${String(hourNum).padStart(2, '0')}:00`,
         spotSum: 0,
         count: 0
       });
@@ -138,13 +151,7 @@ async function fetchFromEnergiDataService(area, timeParts) {
   const rawHours = Array.from(hourMap.values())
     .map((h) => {
       const avgSpot = Number((h.spotSum / h.count).toFixed(3));
-      return {
-        dateKey: h.dateKey,
-        hour: h.hourLabel,
-        hourNumber: h.hourNumber,
-        spotPriceKwh: avgSpot,
-        consumerPriceHome: calcConsumerHomePrice(avgSpot)
-      };
+      return buildHourEntry(h.dateKey, h.hourNumber, avgSpot, timeParts.monthNum);
     })
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
@@ -187,7 +194,6 @@ async function fetchFromElprisenLigeNu(area, timeParts) {
       hourMap.set(hourKey, {
         dateKey: hourKey,
         hourNumber: hourNum,
-        hourLabel: `${String(hourNum).padStart(2, '0')}:00`,
         spotSum: 0,
         count: 0
       });
@@ -200,13 +206,7 @@ async function fetchFromElprisenLigeNu(area, timeParts) {
   const rawHours = Array.from(hourMap.values())
     .map((h) => {
       const avgSpot = Number((h.spotSum / h.count).toFixed(3));
-      return {
-        dateKey: h.dateKey,
-        hour: h.hourLabel,
-        hourNumber: h.hourNumber,
-        spotPriceKwh: avgSpot,
-        consumerPriceHome: calcConsumerHomePrice(avgSpot)
-      };
+      return buildHourEntry(h.dateKey, h.hourNumber, avgSpot, timeParts.monthNum);
     })
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
@@ -235,6 +235,10 @@ export async function GET(request) {
   const cacheKey = `${timeParts.danishDateStr}_${area}`;
   const priceAreaLabel =
     area === 'DK2' ? 'DK2 (Østdanmark / Sjælland)' : 'DK1 (Vestdanmark / Jylland & Fyn)';
+  const currentTariff = getN1TariffBreakdown({
+    hourNum: timeParts.hourNum,
+    monthNum: timeParts.monthNum
+  });
 
   let dayDataset = null;
   const cached = DAY_PRICE_CACHE.get(cacheKey);
@@ -273,6 +277,7 @@ export async function GET(request) {
       ? quarterRecord.spotInklMomsKwh
       : calcSpotInklMoms(spotKwh);
     const interval = quarterRecord ? quarterRecord.interval : currentHourRecord.hour;
+    const activeTariff = quarterRecord?.tariff || currentTariff;
 
     const avgSpot = Number(
       (hours.reduce((acc, h) => acc + h.spotPriceKwh, 0) / hours.length).toFixed(3)
@@ -287,8 +292,11 @@ export async function GET(request) {
         isFallback: false,
         priceArea: priceAreaLabel,
         areaCode: area,
+        tariffModel: 'N1 C-kunde 2026 (Tarifmodel 3.0)',
         source: dayDataset.source,
         danishTime: `${timeParts.currentQuarterKey}:00`,
+        danishMonth: timeParts.monthNum,
+        danishHour: timeParts.hourNum,
         updatedAt: new Date().toISOString(),
         currentPrice: {
           spotKwh,
@@ -296,7 +304,8 @@ export async function GET(request) {
           consumerHomeKwh,
           hour: currentHourRecord.hour,
           interval,
-          resolution: quarterRecord ? '15min' : dayDataset.resolution
+          resolution: quarterRecord ? '15min' : dayDataset.resolution,
+          tariff: activeTariff
         },
         averages: {
           avgSpotKwh: avgSpot,
@@ -315,13 +324,12 @@ export async function GET(request) {
   // Sidste udvej: Backup data (caches ikke)
   const rawFallbackHours = FALLBACK_HOURS.map((h) => {
     const hourNum = parseInt(h.hour.split(':')[0], 10);
-    return {
-      dateKey: `${timeParts.danishDateStr}T${String(hourNum).padStart(2, '0')}`,
-      hour: h.hour,
-      hourNumber: hourNum,
-      spotPriceKwh: h.spot,
-      consumerPriceHome: calcConsumerHomePrice(h.spot)
-    };
+    return buildHourEntry(
+      `${timeParts.danishDateStr}T${String(hourNum).padStart(2, '0')}`,
+      hourNum,
+      h.spot,
+      timeParts.monthNum
+    );
   });
 
   const hours = finalizeHours(rawFallbackHours, timeParts);
@@ -334,8 +342,11 @@ export async function GET(request) {
       isFallback: true,
       priceArea: priceAreaLabel,
       areaCode: area,
+      tariffModel: 'N1 C-kunde 2026 (Tarifmodel 3.0)',
       source: 'Estimeret backup (live API midlertidigt utilgængeligt)',
       danishTime: `${timeParts.currentQuarterKey}:00`,
+      danishMonth: timeParts.monthNum,
+      danishHour: timeParts.hourNum,
       updatedAt: new Date().toISOString(),
       currentPrice: {
         spotKwh: currentRecord.spotPriceKwh,
@@ -343,7 +354,8 @@ export async function GET(request) {
         consumerHomeKwh: currentRecord.consumerPriceHome,
         hour: currentRecord.hour,
         interval: currentRecord.hour,
-        resolution: '1hour'
+        resolution: '1hour',
+        tariff: currentTariff
       },
       averages: {
         avgSpotKwh: 0.28,
