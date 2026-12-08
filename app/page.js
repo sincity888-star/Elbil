@@ -2,19 +2,18 @@
 
 import React, { useState, useEffect } from 'react';
 import Header from '../components/Header';
-import ModelSelector from '../components/ModelSelector';
+import CarMatchupBar from '../components/CarMatchupBar';
+import TabNav from '../components/TabNav';
+import VerdictCard from '../components/VerdictCard';
 import DrivingInputs from '../components/DrivingInputs';
-import EnergyInputs from '../components/EnergyInputs';
+import TcoBreakdown from '../components/TcoBreakdown';
+import ModelSelector from '../components/ModelSelector';
 import PriceInputs from '../components/PriceInputs';
+import PetrolPriceInput from '../components/PetrolPriceInput';
 import SmartChargingAdvisor from '../components/SmartChargingAdvisor';
 import HourlyPriceChart from '../components/HourlyPriceChart';
-import VerdictCard from '../components/VerdictCard';
-import TcoBreakdown from '../components/TcoBreakdown';
-import BreakevenModal from '../components/BreakevenModal';
 import TripCostCalculator from '../components/TripCostCalculator';
-import QuickNavPills from '../components/QuickNavPills';
-import SectionHeader from '../components/SectionHeader';
-import PetrolPriceInput from '../components/PetrolPriceInput';
+import BreakevenModal from '../components/BreakevenModal';
 
 import { PRESET_EV_CARS, PRESET_PETROL_CARS, DEFAULT_STANDARDS } from '../data/cars';
 import {
@@ -22,57 +21,30 @@ import {
   calculateEffectiveElectricityPrice,
   calculateAnnualRunningCosts
 } from '../utils/calculator';
-import { formatCurrency, formatPricePerKm } from '../utils/formatters';
-import { Sparkles, ArrowRight, Zap, Fuel, Car, Navigation, BarChart3, Award } from 'lucide-react';
+import { formatCurrency } from '../utils/formatters';
+import { ArrowRight } from 'lucide-react';
 
 export default function Home() {
-  // 1. Bilvalg
-  const [selectedEv, setSelectedEv] = useState(PRESET_EV_CARS[0]); // Tesla Model Y
-  const [selectedPetrol, setSelectedPetrol] = useState(PRESET_PETROL_CARS[0]); // VW Golf
-  const [activeTab, setActiveTab] = useState('ev'); // 'ev' eller 'petrol'
+  // 1. Navigation
+  const [activeView, setActiveView] = useState('overview'); // 'overview' | 'cars' | 'prices' | 'route'
+  const [carEditorTab, setCarEditorTab] = useState('ev'); // 'ev' | 'petrol' (for mobil-visning)
+
+  // 2. Bilvalg (Elbil vs. Benzinbil)
+  const [selectedEv, setSelectedEv] = useState(PRESET_EV_CARS[0]); // Tesla Model Y RWD
+  const [selectedPetrol, setSelectedPetrol] = useState(PRESET_PETROL_CARS[0]); // VW Golf 1.5 TSI
   const [isCustomEv, setIsCustomEv] = useState(false);
   const [isCustomPetrol, setIsCustomPetrol] = useState(false);
+  const [customEv, setCustomEv] = useState(PRESET_EV_CARS[0]);
+  const [customPetrol, setCustomPetrol] = useState(PRESET_PETROL_CARS[0]);
 
-  // Egen elbil konfiguration
-  const [customEv, setCustomEv] = useState({
-    id: 'custom_ev',
-    name: 'Min egen elbil',
-    type: 'ev',
-    price: 320000,
-    kmPerKwh: 5.8,
-    halfYearTax: 420,
-    annualService: 1800,
-    insuranceYear: 7000,
-    icon: '⚡',
-    badge: 'Egen elbil'
-  });
-
-  // Egen benzinbil konfiguration
-  const [customPetrol, setCustomPetrol] = useState({
-    id: 'custom_petrol',
-    name: 'Min egen benzinbil',
-    type: 'petrol',
-    price: 280000,
-    kmPerLitre: 16.5,
-    halfYearTax: 780,
-    annualService: 4500,
-    insuranceYear: 6500,
-    icon: '⛽',
-    badge: 'Egen benzinbil'
-  });
-
-  // 2. Kørsel & Forbrug (brugeren kan taste frit)
+  // 3. Kørsel & Priser
   const [annualKm, setAnnualKm] = useState(DEFAULT_STANDARDS.annualKm);
-  const [kmPerKwh, setKmPerKwh] = useState(PRESET_EV_CARS[0].kmPerKwh);
-  const [kmPerLitre, setKmPerLitre] = useState(PRESET_PETROL_CARS[0].kmPerLitre);
-
-  // 3. Priser & Elpris (DK1 / DK2)
   const [petrolPrice, setPetrolPrice] = useState(DEFAULT_STANDARDS.petrolPricePerLitre);
   const [isPetrolManual, setIsPetrolManual] = useState(false);
 
   const [priceArea, setPriceArea] = useState('DK1');
-  const [spotPriceDk1, setSpotPriceDk1] = useState(0.00);
-  const [liveSpotPrice, setLiveSpotPrice] = useState(0.00);
+  const [spotPriceDk1, setSpotPriceDk1] = useState(DEFAULT_STANDARDS.defaultSpotPriceDk1Kwh);
+  const [liveSpotPrice, setLiveSpotPrice] = useState(DEFAULT_STANDARDS.defaultSpotPriceDk1Kwh);
   const [isSpotManual, setIsSpotManual] = useState(false);
   const [hourlyData, setHourlyData] = useState([]);
   const [isLiveLoading, setIsLiveLoading] = useState(true);
@@ -80,7 +52,7 @@ export default function Home() {
   const [showHourlyChart, setShowHourlyChart] = useState(false);
   const [showBreakevenModal, setShowBreakevenModal] = useState(false);
 
-  // 4. Tema (Mørkt vs. Lyst tema med automatisk huske-funktion)
+  // 4. Tema (Mørk / Lys)
   const [theme, setTheme] = useState('dark');
 
   useEffect(() => {
@@ -100,7 +72,7 @@ export default function Home() {
     } catch (e) {}
   };
 
-  // Hent live elpris (DK1 el. DK2) automatisk ved indlæsning og område-skift
+  // Hent live elpris (DK1 / DK2)
   useEffect(() => {
     async function fetchLiveElpris() {
       try {
@@ -128,58 +100,79 @@ export default function Home() {
     fetchLiveElpris();
   }, [priceArea]);
 
-  // Når der vælges en ny forudindstillet elbil
+  // Handlers for bilvalg
+  const currentEv = isCustomEv ? customEv : selectedEv;
+  const currentPetrol = isCustomPetrol ? customPetrol : selectedPetrol;
+
   const handleSelectEv = (car) => {
     setSelectedEv(car);
+    setCustomEv(car);
     setIsCustomEv(false);
-    setKmPerKwh(car.kmPerKwh);
   };
 
-  // Når der vælges en ny forudindstillet benzinbil
   const handleSelectPetrol = (car) => {
     setSelectedPetrol(car);
+    setCustomPetrol(car);
     setIsCustomPetrol(false);
-    setKmPerLitre(car.kmPerLitre);
   };
 
-  const handleToggleCustomEv = () => {
-    setIsCustomEv(prev => {
-      const next = !prev;
-      if (next) {
-        setKmPerKwh(customEv.kmPerKwh);
-      } else {
-        setKmPerKwh(selectedEv.kmPerKwh);
-      }
-      return next;
+  const handleEditEvField = (field, value) => {
+    const base = isCustomEv ? customEv : selectedEv;
+    setCustomEv({
+      ...base,
+      id: base.id?.startsWith('plate_') ? base.id : 'custom_ev',
+      badge: base.id?.startsWith('plate_') ? base.badge : 'Tilpasset',
+      [field]: value
     });
+    setIsCustomEv(true);
   };
 
-  const handleToggleCustomPetrol = () => {
-    setIsCustomPetrol(prev => {
-      const next = !prev;
-      if (next) {
-        setKmPerLitre(customPetrol.kmPerLitre);
-      } else {
-        setKmPerLitre(selectedPetrol.kmPerLitre);
-      }
-      return next;
+  const handleEditPetrolField = (field, value) => {
+    const base = isCustomPetrol ? customPetrol : selectedPetrol;
+    setCustomPetrol({
+      ...base,
+      id: base.id?.startsWith('plate_') ? base.id : 'custom_petrol',
+      badge: base.id?.startsWith('plate_') ? base.badge : 'Tilpasset',
+      [field]: value
     });
+    setIsCustomPetrol(true);
   };
 
-  const handleUpdateCustomEv = (updated) => {
-    setCustomEv(updated);
-    if (updated.kmPerKwh !== undefined && updated.kmPerKwh !== kmPerKwh) {
-      setKmPerKwh(updated.kmPerKwh);
+  const handleApplyCarFromPlate = (car) => {
+    if (car.type === 'ev') {
+      setCarEditorTab('ev');
+      setIsCustomEv(true);
+      setCustomEv({
+        id: `plate_${car.plate}`,
+        name: car.name,
+        type: 'ev',
+        price: car.price,
+        kmPerKwh: car.kmPerKwh || 5.8,
+        halfYearTax: car.halfYearTax || 420,
+        annualService: car.annualService || 2000,
+        insuranceYear: car.insuranceYear || 7000,
+        icon: car.icon || '⚡',
+        badge: car.plate
+      });
+    } else {
+      setCarEditorTab('petrol');
+      setIsCustomPetrol(true);
+      setCustomPetrol({
+        id: `plate_${car.plate}`,
+        name: car.name,
+        type: 'petrol',
+        price: car.price,
+        kmPerLitre: car.kmPerLitre || 18.0,
+        halfYearTax: car.halfYearTax || 680,
+        annualService: car.annualService || 4200,
+        insuranceYear: car.insuranceYear || 6500,
+        icon: car.icon || '⛽',
+        badge: car.plate
+      });
     }
   };
 
-  const handleUpdateCustomPetrol = (updated) => {
-    setCustomPetrol(updated);
-    if (updated.kmPerLitre !== undefined && updated.kmPerLitre !== kmPerLitre) {
-      setKmPerLitre(updated.kmPerLitre);
-    }
-  };
-
+  // Handlers for priser
   const handlePetrolPriceChange = (val) => {
     setPetrolPrice(val);
     setIsPetrolManual(true);
@@ -210,48 +203,15 @@ export default function Home() {
     setIsSpotManual(true);
   };
 
-  // Når brugeren slår en bil op via nummerplade
-  const handleApplyCarFromPlate = (car) => {
-    if (car.type === 'ev') {
-      setActiveTab('ev');
-      setIsCustomEv(true);
-      setCustomEv({
-        id: `plate_${car.plate}`,
-        name: car.name,
-        type: 'ev',
-        price: car.price,
-        kmPerKwh: car.kmPerKwh || 5.8,
-        halfYearTax: car.halfYearTax || 420,
-        annualService: car.annualService || 2000,
-        insuranceYear: car.insuranceYear || 7000,
-        icon: car.icon || '⚡',
-        badge: car.plate
-      });
-      setKmPerKwh(car.kmPerKwh || 5.8);
-    } else {
-      setActiveTab('petrol');
-      setIsCustomPetrol(true);
-      setCustomPetrol({
-        id: `plate_${car.plate}`,
-        name: car.name,
-        type: 'petrol',
-        price: car.price,
-        kmPerLitre: car.kmPerLitre || 18.0,
-        halfYearTax: car.halfYearTax || 680,
-        annualService: car.annualService || 4200,
-        insuranceYear: car.insuranceYear || 6500,
-        icon: car.icon || '⛽',
-        badge: car.plate
-      });
-      setKmPerLitre(car.kmPerLitre || 18.0);
-    }
+  const handleSelectCarSideFromBar = (side) => {
+    setCarEditorTab(side);
+    setActiveView('cars');
   };
 
-  // Nuværende valgte biler (enten forudindstillet eller egen tilpasset bil)
-  const currentEv = isCustomEv ? customEv : selectedEv;
-  const currentPetrol = isCustomPetrol ? customPetrol : selectedPetrol;
+  // 5. Beregninger
+  const kmPerKwh = currentEv.kmPerKwh || 5.8;
+  const kmPerLitre = currentPetrol.kmPerLitre || 18.0;
 
-  // 4. BEREGNINGER
   const homeElectricityPrice = calculateHomeElectricityPrice(
     spotPriceDk1,
     DEFAULT_STANDARDS.netTariffKwh,
@@ -283,165 +243,137 @@ export default function Home() {
     ownershipYears: DEFAULT_STANDARDS.ownershipYears
   });
 
+  const isEvWinner = calculations.savings.annualTotal >= 0;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', paddingBottom: '30px' }}>
-      
-      {/* 1. App Header med Tema Switcher */}
-      <Header 
-        dk1Price={spotPriceDk1} 
-        isLiveLoading={isLiveLoading} 
-        priceArea={priceArea} 
+    <div>
+      {/* 1. Header */}
+      <Header
+        dk1Price={spotPriceDk1}
+        isLiveLoading={isLiveLoading}
+        priceArea={priceArea}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        onOpenPricesTab={() => setActiveView('prices')}
       />
 
-      {/* 2. Hurtig-hop Navigationsbar */}
-      <QuickNavPills />
+      {/* 2. Fast Duel-bjælke: Grøn Elbil VS Rød Benzinbil */}
+      <CarMatchupBar
+        evCar={currentEv}
+        petrolCar={currentPetrol}
+        kmPerKwh={kmPerKwh}
+        kmPerLitre={kmPerLitre}
+        calculations={calculations}
+        onSelectCarSide={handleSelectCarSideFromBar}
+      />
 
-      {/* OVERBLIK: Hovedresultat / Verdict Hero Card */}
-      <section id="section-verdict" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <VerdictCard 
-          calculations={calculations}
-          evName={currentEv.name}
-          petrolName={currentPetrol.name}
-          onOpenBreakeven={() => setShowBreakevenModal(true)}
-        />
-      </section>
+      {/* 3. Hovedfaner (4 rene visninger) */}
+      <TabNav activeView={activeView} onChangeView={setActiveView} />
 
-      {/* TRIN 1: Biler & Nummerpladeopslag (Kongeblå / Indigo) */}
-      <section id="section-cars" className="section-wrapper-indigo">
-        <SectionHeader
-          step="01"
-          badge="Trin 1 · Biler"
-          title="Nummerplade & Bilkonfiguration"
-          subtitle="Slå dine biler op via dansk nummerplade eller konfigurer specifikationerne manuelt"
-          icon={Car}
-          color="#818cf8"
-        />
-
-        <ModelSelector
-          selectedEv={selectedEv}
-          onSelectEv={handleSelectEv}
-          selectedPetrol={selectedPetrol}
-          onSelectPetrol={handleSelectPetrol}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          isCustomEv={isCustomEv}
-          onToggleCustomEv={handleToggleCustomEv}
-          isCustomPetrol={isCustomPetrol}
-          onToggleCustomPetrol={handleToggleCustomPetrol}
-          customEv={customEv}
-          onUpdateCustomEv={handleUpdateCustomEv}
-          customPetrol={customPetrol}
-          onUpdateCustomPetrol={handleUpdateCustomPetrol}
-          onApplyCarFromPlate={handleApplyCarFromPlate}
-        />
-      </section>
-
-      {/* TRIN 2: Kørsel, Rute & Forbrug (Havblå / Cyan) */}
-      <section id="section-driving" className="section-wrapper-cyan">
-        <SectionHeader
-          step="02"
-          badge="Trin 2 · Kørsel"
-          title="Kørsel & Ruteberegner"
-          subtitle="Årlig distance, forbrug og specifik kørsel fra A til B via OpenStreetMap"
-          icon={Navigation}
-          color="#22d3ee"
-        />
-
-        <DrivingInputs 
-          annualKm={annualKm} 
-          onChangeKm={setAnnualKm} 
-        />
-
-        <EnergyInputs
-          kmPerKwh={kmPerKwh}
-          onChangeKmPerKwh={setKmPerKwh}
-          kmPerLitre={kmPerLitre}
-          onChangeKmPerLitre={setKmPerLitre}
-          evName={currentEv.name}
-          petrolName={currentPetrol.name}
-        />
-
-        {/* Benzinpris vælger placeret ergonomisk i Trin 2 */}
-        <PetrolPriceInput
-          petrolPrice={petrolPrice}
-          onChangePetrolPrice={handlePetrolPriceChange}
-          defaultPetrolPrice={DEFAULT_STANDARDS.petrolPricePerLitre}
-          isPetrolManual={isPetrolManual}
-          onResetPetrolPrice={handleResetPetrolPrice}
-        />
-
-        <TripCostCalculator
-          currentEv={currentEv}
-          currentPetrol={currentPetrol}
-          kmPerKwh={kmPerKwh}
-          kmPerLitre={kmPerLitre}
-          petrolPrice={petrolPrice}
-          homeElectricityPrice={homeElectricityPrice}
-        />
-      </section>
-
-      {/* TRIN 3: Elpriser & Smart Opladning (Gylden Amber / Varm Solgul) */}
-      <section id="section-electricity" className="section-wrapper-amber">
-        <SectionHeader
-          step="03"
-          badge="Trin 3 · Elpris"
-          title="Elpriser & Opladning"
-          subtitle="Live DK1 spotpris, forbrugerpris i stikkontakten og smart ladeanbefaling"
-          icon={Zap}
-          color="#fbbf24"
-        />
-
-        <PriceInputs
-          spotPriceDk1={spotPriceDk1}
-          homePriceKwh={homeElectricityPrice}
-          effectiveKwhPrice={effectiveKwhPrice}
-          homeSharePercent={homeSharePercent}
-          onChangeHomeSharePercent={setHomeSharePercent}
-          isLiveLoading={isLiveLoading}
-          priceArea={priceArea}
-          onChangePriceArea={handlePriceAreaChange}
-          onSpotPriceChange={handleSpotPriceChange}
-          isSpotManual={isSpotManual}
-          onResetSpotPrice={handleResetSpotPrice}
-          liveSpotPrice={liveSpotPrice}
-        />
-
-        <SmartChargingAdvisor
-          hours={hourlyData}
-          onToggleChart={() => setShowHourlyChart(prev => !prev)}
-          isChartOpen={showHourlyChart}
-        />
-
-        {showHourlyChart && (
-          <HourlyPriceChart 
-            hours={hourlyData} 
-            onSelectHourPrice={handleSelectHourPrice}
-            priceArea={priceArea}
+      {/* 4. Aktiv Fane */}
+      {activeView === 'overview' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', animation: 'fadeIn 0.18s ease-out' }}>
+          <VerdictCard
+            calculations={calculations}
+            evName={currentEv.name}
+            petrolName={currentPetrol.name}
+            onOpenBreakeven={() => setShowBreakevenModal(true)}
           />
-        )}
-      </section>
 
-      {/* TRIN 4: Samlet TCO Regnskab (Dyb Lilla / Violet) */}
-      <section id="section-tco" className="section-wrapper-purple">
-        <SectionHeader
-          step="04"
-          badge="Trin 4 · Økonomi"
-          title="Samlet TCO Regnskab"
-          subtitle="Total Cost of Ownership over 5 år inkl. værditab, service og faste udgifter"
-          icon={BarChart3}
-          color="#c084fc"
-        />
+          <DrivingInputs annualKm={annualKm} onChangeKm={setAnnualKm} />
 
-        <TcoBreakdown
-          calculations={calculations}
-          evName={currentEv.name}
-          petrolName={currentPetrol.name}
-        />
-      </section>
+          <TcoBreakdown
+            calculations={calculations}
+            evName={currentEv.name}
+            petrolName={currentPetrol.name}
+          />
+        </div>
+      )}
 
-      {/* 9. Breakeven Modal */}
+      {activeView === 'cars' && (
+        <div style={{ animation: 'fadeIn 0.18s ease-out' }}>
+          <ModelSelector
+            evCars={PRESET_EV_CARS}
+            petrolCars={PRESET_PETROL_CARS}
+            currentEv={currentEv}
+            currentPetrol={currentPetrol}
+            selectedEv={selectedEv}
+            selectedPetrol={selectedPetrol}
+            isCustomEv={isCustomEv}
+            isCustomPetrol={isCustomPetrol}
+            activeTab={carEditorTab}
+            onTabChange={setCarEditorTab}
+            onSelectEv={handleSelectEv}
+            onSelectPetrol={handleSelectPetrol}
+            onEditEvField={handleEditEvField}
+            onEditPetrolField={handleEditPetrolField}
+            onApplyCarFromPlate={handleApplyCarFromPlate}
+          />
+        </div>
+      )}
+
+      {activeView === 'prices' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', animation: 'fadeIn 0.18s ease-out' }}>
+          <div className="duel-grid">
+            <PriceInputs
+              spotPriceDk1={spotPriceDk1}
+              homePriceKwh={homeElectricityPrice}
+              effectiveKwhPrice={effectiveKwhPrice}
+              homeSharePercent={homeSharePercent}
+              onChangeHomeSharePercent={setHomeSharePercent}
+              isLiveLoading={isLiveLoading}
+              priceArea={priceArea}
+              onChangePriceArea={handlePriceAreaChange}
+              onSpotPriceChange={handleSpotPriceChange}
+              isSpotManual={isSpotManual}
+              onResetSpotPrice={handleResetSpotPrice}
+              liveSpotPrice={liveSpotPrice}
+            />
+
+            <PetrolPriceInput
+              petrolPrice={petrolPrice}
+              onChangePetrolPrice={handlePetrolPriceChange}
+              defaultPetrolPrice={DEFAULT_STANDARDS.petrolPricePerLitre}
+              isPetrolManual={isPetrolManual}
+              onResetPetrolPrice={handleResetPetrolPrice}
+              kmPerLitre={kmPerLitre}
+              kmPerKwh={kmPerKwh}
+              effectiveKwhPrice={effectiveKwhPrice}
+            />
+          </div>
+
+          <SmartChargingAdvisor
+            hours={hourlyData}
+            priceArea={priceArea}
+            kmPerKwh={kmPerKwh}
+            onToggleChart={() => setShowHourlyChart((prev) => !prev)}
+            isChartOpen={showHourlyChart}
+          />
+
+          {showHourlyChart && (
+            <HourlyPriceChart
+              hours={hourlyData}
+              onSelectHourPrice={handleSelectHourPrice}
+              priceArea={priceArea}
+            />
+          )}
+        </div>
+      )}
+
+      {activeView === 'route' && (
+        <div style={{ animation: 'fadeIn 0.18s ease-out' }}>
+          <TripCostCalculator
+            currentEv={currentEv}
+            currentPetrol={currentPetrol}
+            kmPerKwh={kmPerKwh}
+            kmPerLitre={kmPerLitre}
+            petrolPrice={petrolPrice}
+            homeElectricityPrice={homeElectricityPrice}
+          />
+        </div>
+      )}
+
+      {/* 5. Breakeven Modal */}
       <BreakevenModal
         isOpen={showBreakevenModal}
         onClose={() => setShowBreakevenModal(false)}
@@ -450,39 +382,50 @@ export default function Home() {
         petrolName={currentPetrol.name}
       />
 
-      {/* 10. Sticky Bottom Verdict Bar for hurtig mobil-overblik */}
+      {/* 6. Sticky Bottom Verdict Bar */}
       <div className="sticky-verdict-bar">
-        <div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Årlig Besparelse
+        <div className="sticky-verdict-inner">
+          <div>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700' }}>
+              {isEvWinner ? 'Elbil sparer pr. år' : 'Benzin sparer pr. år'}
+            </div>
+            <div
+              style={{
+                fontSize: '1.2rem',
+                fontWeight: '900',
+                color: isEvWinner ? 'var(--ev-text)' : 'var(--petrol-text)'
+              }}
+            >
+              {formatCurrency(Math.abs(calculations.savings.annualTotal))}
+              <span style={{ fontSize: '0.76rem', fontWeight: '600', color: 'var(--text-muted)', marginLeft: '6px' }}>
+                ({formatCurrency(Math.abs(calculations.savings.monthlyTotal))} / md.)
+              </span>
+            </div>
           </div>
-          <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#34d399' }}>
-            {formatCurrency(calculations.savings.annualTotal)}
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowBreakevenModal(true)}
+            style={{
+              background: isEvWinner ? 'var(--ev-gradient)' : 'var(--petrol-gradient)',
+              border: 'none',
+              borderRadius: '10px',
+              padding: '10px 15px',
+              color: '#ffffff',
+              fontSize: '0.82rem',
+              fontWeight: '800',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer',
+              boxShadow: isEvWinner ? '0 4px 14px var(--ev-glow)' : '0 4px 14px var(--petrol-glow)'
+            }}
+          >
+            <span>Se Breakeven</span>
+            <ArrowRight size={15} />
+          </button>
         </div>
-
-        <button
-          onClick={() => setShowBreakevenModal(true)}
-          style={{
-            background: 'var(--ev-gradient)',
-            border: 'none',
-            borderRadius: '12px',
-            padding: '10px 16px',
-            color: '#ffffff',
-            fontSize: '0.85rem',
-            fontWeight: '700',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            cursor: 'pointer',
-            boxShadow: '0 4px 14px var(--ev-glow)'
-          }}
-        >
-          <span>Se Breakeven</span>
-          <ArrowRight size={15} />
-        </button>
       </div>
-
     </div>
   );
 }

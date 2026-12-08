@@ -1,17 +1,22 @@
 'use client';
 
 import React from 'react';
-import { Moon, Zap, Clock, TrendingDown, Sparkles, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { formatCurrency, formatPricePerKwh } from '../utils/formatters';
+import { Moon, Clock, CheckCircle2, AlertTriangle, BarChart2 } from 'lucide-react';
+import { formatCurrency, formatPricePerKwh, formatPricePerKm } from '../utils/formatters';
 
-export default function SmartChargingAdvisor({ hours = [], hasRefund = true, onToggleChart, isChartOpen }) {
+export default function SmartChargingAdvisor({
+  hours = [],
+  priceArea = 'DK1',
+  kmPerKwh = 6.0,
+  onToggleChart,
+  isChartOpen
+}) {
   if (!hours || hours.length === 0) return null;
 
-  // 1. Find aktuel time
-  const currentHourObj = hours.find(h => h.isCurrent) || hours[0];
+  const currentHourObj = hours.find((h) => h.isCurrent) || hours[0];
   const currentPrice = currentHourObj?.consumerPriceHome || 1.35;
 
-  // 2. Find den bedste sammenhængende 4-timers ladeblok (standard for 11 kW hjemmeladning af ~45 kWh)
+  // Bedste sammenhængende 4-timers ladevindue
   const WINDOW_SIZE = 4;
   let bestWindowStartIdx = 0;
   let lowestWindowAvg = Infinity;
@@ -34,31 +39,31 @@ export default function SmartChargingAdvisor({ hours = [], hasRefund = true, onT
   const windowEnd = endHourObj?.hour || '05:00';
   const avgCheapestPrice = Number(lowestWindowAvg.toFixed(2));
 
-  // 3. Find absolut laveste og højeste enkelttimer
   const sortedByPrice = [...hours].sort((a, b) => a.consumerPriceHome - b.consumerPriceHome);
   const absoluteLowest = sortedByPrice[0];
   const maxPriceObj = sortedByPrice[sortedByPrice.length - 1];
   const peakPrice = maxPriceObj?.consumerPriceHome || 2.45;
 
-  // Pris for en typisk 50 kWh opladning (~ 280-320 km kørsel)
   const costCheap50kWh = avgCheapestPrice * 50;
   const costPeak50kWh = peakPrice * 50;
   const savingPerCharge = costPeak50kWh - costCheap50kWh;
 
-  // Vurdering af den aktuelle time
-  const isCurrentlyInWindow = (
-    currentHourObj?.hourNumber >= startHourObj?.hourNumber && 
-    currentHourObj?.hourNumber < (startHourObj?.hourNumber + WINDOW_SIZE)
-  );
+  const validKmPerKwh = Math.max(1, kmPerKwh);
+  const cheapPerKm = avgCheapestPrice / validKmPerKwh;
+  const peakPerKm = peakPrice / validKmPerKwh;
+
+  const isCurrentlyInWindow =
+    currentHourObj?.hourNumber >= startHourObj?.hourNumber &&
+    currentHourObj?.hourNumber < startHourObj?.hourNumber + WINDOW_SIZE;
   const isCurrentlyLowest = currentHourObj?.hourNumber === absoluteLowest?.hourNumber;
   const isCurrentlyPeak = currentHourObj?.hourNumber >= 17 && currentHourObj?.hourNumber <= 21;
 
   let statusBadge = {
     title: 'Moderat elpris lige nu',
-    desc: `Det er billigst at sætte laderen til kl. ${windowStart} – ${windowEnd}.`,
-    color: '#38bdf8',
-    bg: 'rgba(56, 189, 248, 0.12)',
-    border: 'rgba(56, 189, 248, 0.3)',
+    desc: `Billigst at lade mellem kl. ${windowStart} – ${windowEnd}.`,
+    color: 'var(--text-main)',
+    bg: 'var(--bg-inset)',
+    border: 'var(--border-subtle)',
     icon: Clock
   };
 
@@ -66,196 +71,180 @@ export default function SmartChargingAdvisor({ hours = [], hasRefund = true, onT
     statusBadge = {
       title: 'Perfekt tidspunkt at lade nu!',
       desc: 'Elprisen er i det billigste interval lige nu.',
-      color: '#34d399',
-      bg: 'rgba(16, 185, 129, 0.15)',
-      border: 'rgba(16, 185, 129, 0.35)',
+      color: 'var(--ev-text)',
+      bg: 'var(--ev-bg-soft)',
+      border: 'var(--ev-border)',
       icon: CheckCircle2
     };
   } else if (isCurrentlyPeak) {
     statusBadge = {
-      title: 'Dyr spidstime (kl. 17-21)',
-      desc: `Undgå at lade nu – vent til efter kl. 23 eller i nat (${windowStart} - ${windowEnd}).`,
-      color: '#fb7185',
-      bg: 'rgba(244, 63, 94, 0.15)',
-      border: 'rgba(244, 63, 94, 0.35)',
+      title: 'Dyr spidstime (kl. 17–21)',
+      desc: `Vent helst med at lade til kl. ${windowStart} – ${windowEnd}.`,
+      color: 'var(--petrol-text)',
+      bg: 'var(--petrol-bg-soft)',
+      border: 'var(--petrol-border)',
       icon: AlertTriangle
     };
   }
 
   const StatusIcon = statusBadge.icon;
+  const regionLabel = priceArea === 'DK2' ? 'Østdanmark' : 'Vestdanmark';
 
   return (
-    <div style={{ padding: '0 16px' }}>
-      <div style={{
-        background: 'linear-gradient(145deg, #0e1726 0%, #090e17 100%)',
-        border: '1px solid rgba(56, 189, 248, 0.25)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '16px',
-        position: 'relative',
-        overflow: 'hidden',
-        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.35)'
-      }}>
-        {/* Subtilt baggrundsglød */}
-        <div style={{
-          position: 'absolute',
-          top: '-30px',
-          right: '-30px',
-          width: '120px',
-          height: '120px',
-          background: 'radial-gradient(circle, rgba(56, 189, 248, 0.15) 0%, transparent 70%)',
-          pointerEvents: 'none'
-        }} />
-
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{
-              width: '32px', height: '32px', borderRadius: '8px',
-              background: 'rgba(56, 189, 248, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center'
-            }}>
-              <Moon size={18} color="#38bdf8" />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#ffffff' }}>
-                  Hvornår er det billigst at lade?
-                </h3>
-                <span style={{
-                  fontSize: '0.65rem',
-                  padding: '1px 6px',
-                  borderRadius: '4px',
-                  background: 'rgba(56, 189, 248, 0.2)',
-                  color: '#38bdf8',
-                  fontWeight: '700'
-                }}>
-                  Live DK1
-                </span>
-              </div>
-              <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                Optimeret til smart-ladning i Vestdanmark
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={onToggleChart}
+    <div className="card-ev" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div
             style={{
-              background: isChartOpen ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
-              border: '1px solid rgba(56, 189, 248, 0.3)',
-              color: '#38bdf8',
-              borderRadius: '8px',
-              padding: '5px 10px',
-              fontSize: '0.72rem',
-              fontWeight: '700',
-              cursor: 'pointer',
+              width: '34px',
+              height: '34px',
+              borderRadius: '10px',
+              background: 'var(--ev-bg-soft)',
+              border: '1px solid var(--ev-border)',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px'
+              justifyContent: 'center',
+              color: 'var(--ev-text)'
             }}
           >
-            <span>{isChartOpen ? 'Skjul graf' : 'Se døgnkurve'}</span>
-          </button>
+            <Moon size={17} />
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                Hvornår er det billigst at lade?
+              </h3>
+              <span className="badge-ev">Live {priceArea}</span>
+            </div>
+            <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+              Optimeret til smart-ladning i {regionLabel}
+            </p>
+          </div>
         </div>
 
-        {/* Hovedanbefaling: Bedste ladetidspunkt */}
-        <div style={{
-          background: 'rgba(16, 185, 129, 0.12)',
-          border: '1px solid rgba(16, 185, 129, 0.3)',
-          borderRadius: '12px',
-          padding: '12px 14px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '12px'
-        }}>
+        <button
+          type="button"
+          onClick={onToggleChart}
+          style={{
+            background: isChartOpen ? 'var(--ev-bg-soft)' : 'var(--bg-inset)',
+            border: `1px solid ${isChartOpen ? 'var(--ev-border)' : 'var(--border-strong)'}`,
+            color: isChartOpen ? 'var(--ev-text)' : 'var(--text-main)',
+            borderRadius: '9px',
+            padding: '7px 12px',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}
+        >
+          <BarChart2 size={14} />
+          <span>{isChartOpen ? 'Skjul døgnkurve' : 'Se døgnkurve (24t)'}</span>
+        </button>
+      </div>
+
+      {/* Bedste vindue + lige nu status */}
+      <div className="duel-grid" style={{ gap: '10px' }}>
+        <div
+          style={{
+            background: 'var(--ev-bg-soft)',
+            border: '1px solid var(--ev-border)',
+            borderRadius: '12px',
+            padding: '12px 14px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px'
+          }}
+        >
           <div>
-            <div style={{ fontSize: '0.72rem', color: '#a7f3d0', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700' }}>
-              🌙 Billigste ladevindue i døgnet
+            <div style={{ fontSize: '0.7rem', color: 'var(--ev-text)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '800' }}>
+              Billigste ladevindue
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '900', color: '#ffffff', letterSpacing: '-0.02em', marginTop: '2px' }}>
+            <div style={{ fontSize: '1.2rem', fontWeight: '900', color: 'var(--text-main)', marginTop: '2px' }}>
               Kl. {windowStart} – {windowEnd}
             </div>
-            <div style={{ fontSize: '0.75rem', color: '#34d399', marginTop: '2px', fontWeight: '600' }}>
-              Gns. kun {formatPricePerKwh(avgCheapestPrice)}
+            <div style={{ fontSize: '0.74rem', color: 'var(--ev-text)', fontWeight: '700', marginTop: '2px' }}>
+              Gns. {formatPricePerKwh(avgCheapestPrice)}
             </div>
           </div>
 
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-              Spar pr. optankning:
-            </div>
-            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#34d399' }}>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Spar pr. 50 kWh:</div>
+            <div style={{ fontSize: '1.15rem', fontWeight: '900', color: 'var(--ev-text)' }}>
               ~{Math.round(savingPerCharge)} kr.
-            </div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-              ved 50 kWh (~300 km)
             </div>
           </div>
         </div>
 
-        {/* Lige-nu status boks */}
-        <div style={{
-          background: statusBadge.bg,
-          border: `1px solid ${statusBadge.border}`,
-          borderRadius: '10px',
-          padding: '10px 12px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px'
-        }}>
+        <div
+          style={{
+            background: statusBadge.bg,
+            border: `1px solid ${statusBadge.border}`,
+            borderRadius: '12px',
+            padding: '12px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px'
+          }}
+        >
           <StatusIcon size={20} color={statusBadge.color} style={{ flexShrink: 0 }} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '0.82rem', fontWeight: '700', color: statusBadge.color }}>
-              {statusBadge.title} (lige nu: {formatPricePerKwh(currentPrice)})
+          <div>
+            <div style={{ fontSize: '0.84rem', fontWeight: '800', color: statusBadge.color }}>
+              {statusBadge.title} ({formatPricePerKwh(currentPrice)})
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
               {statusBadge.desc}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Hurtig sammenligning af fuld optankning */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '8px',
-          marginTop: '10px'
-        }}>
-          <div style={{
-            background: 'rgba(0, 0, 0, 0.25)',
+      {/* Hurtig sammenligning: Nat vs. Spidslast */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+        <div
+          style={{
+            background: 'var(--bg-inset)',
             border: '1px solid var(--border-subtle)',
-            borderRadius: '8px',
-            padding: '8px 10px'
-          }}>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-              🔋 Opladning i nat (50 kWh):
-            </div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#34d399', marginTop: '2px' }}>
-              {formatCurrency(costCheap50kWh)}
-            </div>
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
-              ca. 0,14 kr./km
-            </div>
+            borderRadius: '10px',
+            padding: '10px 12px'
+          }}
+        >
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: '600' }}>
+            Opladning i billigste vindue (50 kWh):
           </div>
-
-          <div style={{
-            background: 'rgba(0, 0, 0, 0.25)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: '8px',
-            padding: '8px 10px'
-          }}>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-              ⚡ Opladning i dag/spidslast:
-            </div>
-            <div style={{ fontSize: '0.95rem', fontWeight: '800', color: '#fb7185', marginTop: '2px' }}>
-              {formatCurrency(costPeak50kWh)}
-            </div>
-            <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>
-              ca. 0,39 kr./km
-            </div>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: '3px' }}>
+            <span style={{ fontSize: '1rem', fontWeight: '900', color: 'var(--ev-text)' }}>
+              {formatCurrency(costCheap50kWh)}
+            </span>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '600' }}>
+              {formatPricePerKm(cheapPerKm)}
+            </span>
           </div>
         </div>
 
+        <div
+          style={{
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: '10px',
+            padding: '10px 12px'
+          }}
+        >
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: '600' }}>
+            Opladning i dyreste spidstime (50 kWh):
+          </div>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: '3px' }}>
+            <span style={{ fontSize: '1rem', fontWeight: '900', color: 'var(--petrol-text)' }}>
+              {formatCurrency(costPeak50kWh)}
+            </span>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '600' }}>
+              {formatPricePerKm(peakPerKm)}
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );

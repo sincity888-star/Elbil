@@ -10,7 +10,6 @@ import {
   Zap,
   Fuel,
   Leaf,
-  Sparkles,
   ChevronDown,
   ChevronUp,
   RotateCcw,
@@ -18,23 +17,25 @@ import {
   AlertCircle,
   BatteryCharging,
   Sliders,
-  Map as MapIcon
+  Map as MapIcon,
+  Trophy
 } from 'lucide-react';
-import { formatCurrency, formatKm, formatPricePerKm } from '../utils/formatters';
+import { formatCurrency, formatKm, formatPricePerKm, formatPricePerKwh, formatPricePerLitre } from '../utils/formatters';
 
-// Dynamisk import af Leaflet kortet (SSR-safe)
 const RouteMap = dynamic(() => import('./RouteMap'), {
   ssr: false,
   loading: () => (
     <div
       style={{
-        height: '300px',
+        height: '320px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(0,0,0,0.2)',
-        borderRadius: '16px',
-        color: 'var(--text-muted)'
+        background: 'var(--bg-inset)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: '14px',
+        color: 'var(--text-muted)',
+        fontSize: '0.84rem'
       }}
     >
       Indlæser OpenStreetMap kort...
@@ -62,7 +63,6 @@ export default function TripCostCalculator({
   const [toInput, setToInput] = useState('Aarhus');
   const [isRoundTrip, setIsRoundTrip] = useState(false);
 
-  // Rutedata
   const [distanceKm, setDistanceKm] = useState(303.6);
   const [durationText, setDurationText] = useState('3 t 26 min');
   const [durationMinutes, setDurationMinutes] = useState(206);
@@ -70,31 +70,22 @@ export default function TripCostCalculator({
   const [isLoadingRoute, setIsLoadingRoute] = useState(false);
   const [routeError, setRouteError] = useState(null);
 
-  // Manuel kilometer-overstyring (slider)
   const [isManualKm, setIsManualKm] = useState(false);
   const [manualKm, setManualKm] = useState(304);
 
-  // Ladescenarie: 'home' | 'mixed' | 'fast'
   const [chargingMode, setChargingMode] = useState('mixed');
-  const [fastChargePrice] = useState(3.50); // gennemsnitlig lynladerpris på motorvejen
-
-  // Kort vis/skjul
+  const [fastChargePrice] = useState(3.50);
   const [showMap, setShowMap] = useState(true);
 
-  // Autocomplete for Fra og Til
   const [fromSuggestions, setFromSuggestions] = useState([]);
   const [toSuggestions, setToSuggestions] = useState([]);
-  const [isSearchingFrom, setIsSearchingFrom] = useState(false);
-  const [isSearchingTo, setIsSearchingTo] = useState(false);
   const fromTimeoutRef = useRef(null);
   const toTimeoutRef = useRef(null);
 
-  // Hent standardrute ved opstart
   useEffect(() => {
     fetchRoute('København', 'Aarhus');
   }, []);
 
-  // Hent rute fra API
   async function fetchRoute(fromLoc, toLoc) {
     if (!fromLoc || !toLoc) return;
     setIsLoadingRoute(true);
@@ -123,7 +114,6 @@ export default function TripCostCalculator({
     }
   }
 
-  // Autocomplete søgning
   const handleSearchSuggestions = (val, type) => {
     if (type === 'from') {
       setFromInput(val);
@@ -132,7 +122,6 @@ export default function TripCostCalculator({
         setFromSuggestions([]);
         return;
       }
-      setIsSearchingFrom(true);
       fromTimeoutRef.current = setTimeout(async () => {
         try {
           const res = await fetch(`/api/route?action=autocomplete&q=${encodeURIComponent(val)}`);
@@ -140,8 +129,6 @@ export default function TripCostCalculator({
           if (data.results) setFromSuggestions(data.results);
         } catch (e) {
           // ignore
-        } finally {
-          setIsSearchingFrom(false);
         }
       }, 250);
     } else {
@@ -151,7 +138,6 @@ export default function TripCostCalculator({
         setToSuggestions([]);
         return;
       }
-      setIsSearchingTo(true);
       toTimeoutRef.current = setTimeout(async () => {
         try {
           const res = await fetch(`/api/route?action=autocomplete&q=${encodeURIComponent(val)}`);
@@ -159,8 +145,6 @@ export default function TripCostCalculator({
           if (data.results) setToSuggestions(data.results);
         } catch (e) {
           // ignore
-        } finally {
-          setIsSearchingTo(false);
         }
       }, 250);
     }
@@ -178,7 +162,6 @@ export default function TripCostCalculator({
     }
   };
 
-  // Byt om på start og slut
   const handleSwapLocations = () => {
     const temp = fromInput;
     setFromInput(toInput);
@@ -186,202 +169,165 @@ export default function TripCostCalculator({
     fetchRoute(toInput, temp);
   };
 
-  // Vælg forudindstillet rute
   const handleSelectPreset = (preset) => {
     setFromInput(preset.from);
     setToInput(preset.to);
     fetchRoute(preset.from, preset.to);
   };
 
-  // Beregnet køreafstand
   const baseKm = isManualKm ? manualKm : distanceKm;
   const effectiveKm = isRoundTrip ? baseKm * 2 : baseKm;
 
-  // Effektiv elpris til turen baseret på valgte ladescenarie
   const effectiveTripKwhPrice =
     chargingMode === 'home'
       ? homeElectricityPrice
       : chargingMode === 'fast'
       ? fastChargePrice
-      : (homeElectricityPrice * 0.4 + fastChargePrice * 0.6); // Blandet turkørsel
+      : homeElectricityPrice * 0.4 + fastChargePrice * 0.6;
 
-  // 1. Elbil beregninger
-  const evKwhNeeded = (effectiveKm / (kmPerKwh || 5.8));
+  // 1. Elbil
+  const evKwhNeeded = effectiveKm / Math.max(0.5, kmPerKwh || 5.8);
   const evTripCost = evKwhNeeded * effectiveTripKwhPrice;
   const evCostPerKm = effectiveKm > 0 ? evTripCost / effectiveKm : 0;
 
-  // 2. Benzinbil beregninger
-  const petrolLitersNeeded = (effectiveKm / (kmPerLitre || 16.5));
-  const petrolTripCost = petrolLitersNeeded * (petrolPrice || 13.89);
+  // 2. Benzinbil
+  const petrolLitersNeeded = effectiveKm / Math.max(1, kmPerLitre || 16.5);
+  const petrolTripCost = petrolLitersNeeded * (petrolPrice || 14.29);
   const petrolCostPerKm = effectiveKm > 0 ? petrolTripCost / effectiveKm : 0;
 
-  // 3. Besparelse
-  const savings = Math.max(0, petrolTripCost - evTripCost);
-  const savingsPercent = petrolTripCost > 0 ? Math.round((savings / petrolTripCost) * 100) : 0;
+  // 3. Forskel
+  const tripDiff = petrolTripCost - evTripCost; // > 0 => elbil billigst
+  const isEvCheaperTrip = tripDiff >= 0;
+  const absSavings = Math.abs(tripDiff);
+  const savingsPercent =
+    isEvCheaperTrip && petrolTripCost > 0
+      ? Math.round((absSavings / petrolTripCost) * 100)
+      : !isEvCheaperTrip && evTripCost > 0
+      ? Math.round((absSavings / evTripCost) * 100)
+      : 0;
 
-  // 4. Miljø / CO2
-  // Benzinbil udleder ca. 2.35 kg CO2 pr. liter. Elbil med dansk grønt elmix ca. 0.08 kg CO2 pr. kWh
+  // 4. CO2
   const petrolCo2Kg = petrolLitersNeeded * 2.35;
   const evCo2Kg = evKwhNeeded * 0.08;
   const co2SavedKg = Math.max(0, petrolCo2Kg - evCo2Kg);
 
-  // 5. Ladestop estimat
-  // Realistisk motorvejsrækkevidde for moderne elbil er ca. 340-420 km
+  // 5. Ladestop
   const estimatedHighwayRange = 360;
   let chargeStops = 0;
   let chargeStopText = '';
   if (effectiveKm <= estimatedHighwayRange) {
     chargeStops = 0;
-    chargeStopText = 'Kan klares på 1 fuld opladning uden stop';
+    chargeStopText = 'Klares på 1 fuld opladning uden ladestop';
   } else if (effectiveKm <= estimatedHighwayRange * 1.75) {
     chargeStops = 1;
-    chargeStopText = '1 hurtigt ladestop undervejs (ca. 18-22 min)';
+    chargeStopText = '1 hurtigt ladestop undervejs (ca. 18–22 min)';
   } else {
     chargeStops = Math.ceil((effectiveKm - estimatedHighwayRange) / 250);
     chargeStopText = `${chargeStops} ladestop undervejs (ca. ${chargeStops * 20} min samlet)`;
   }
 
   return (
-    <div className="card" style={{ position: 'relative', overflow: 'hidden' }}>
-      
-      {/* Kort Hero Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '18px'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div
             style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(59, 130, 246, 0.2))',
-              border: '1px solid rgba(6, 182, 212, 0.4)',
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              background: 'var(--bg-inset)',
+              border: '1px solid var(--border-subtle)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#22d3ee'
+              color: 'var(--text-main)'
             }}
           >
-            <Navigation size={22} />
+            <Navigation size={18} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: '800', margin: 0 }}>
-                Rute- & Turberegner
-              </h2>
-              <span
-                style={{
-                  background: 'rgba(6, 182, 212, 0.15)',
-                  color: '#22d3ee',
-                  fontSize: '0.68rem',
-                  fontWeight: '700',
-                  padding: '2px 8px',
-                  borderRadius: '20px',
-                  border: '1px solid rgba(6, 182, 212, 0.3)'
-                }}
-              >
-                OpenStreetMap Live
-              </span>
-            </div>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-              Hvad koster det at køre turen i {currentEv.name} kontra {currentPetrol.name}?
+            <h2 style={{ fontSize: '1.08rem', fontWeight: '800', color: 'var(--text-main)' }}>
+              Rute- &amp; Turberegner
+            </h2>
+            <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              Sammenlign turprisen i <b style={{ color: 'var(--ev-text)' }}>{currentEv.name}</b> mod{' '}
+              <b style={{ color: 'var(--petrol-text)' }}>{currentPetrol.name}</b>
             </p>
           </div>
         </div>
 
-        {/* Vis / skjul kort knap */}
         <button
-          onClick={() => setShowMap(!showMap)}
+          type="button"
+          onClick={() => setShowMap((prev) => !prev)}
           style={{
-            background: 'rgba(255, 255, 255, 0.06)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
-            borderRadius: '10px',
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: '9px',
             padding: '7px 12px',
             color: 'var(--text-main)',
-            fontSize: '0.78rem',
-            fontWeight: '600',
-            display: 'flex',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            display: 'inline-flex',
             alignItems: 'center',
             gap: '6px',
             cursor: 'pointer'
           }}
         >
-          <MapIcon size={14} color="#22d3ee" />
+          <MapIcon size={14} />
           <span>{showMap ? 'Skjul kort' : 'Vis kort'}</span>
           {showMap ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
       </div>
 
-      {/* Hurtigvalg af populære ruter */}
-      <div style={{ marginBottom: '16px' }}>
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-          Populære ruter i Danmark:
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          {PRESET_ROUTES.map((p, idx) => {
-            const isSelected = fromInput === p.from && toInput === p.to;
-            return (
-              <button
-                key={idx}
-                onClick={() => handleSelectPreset(p)}
-                style={{
-                  background: isSelected ? 'rgba(6, 182, 212, 0.25)' : 'rgba(255, 255, 255, 0.04)',
-                  border: isSelected ? '1px solid #22d3ee' : '1px solid rgba(255, 255, 255, 0.08)',
-                  borderRadius: '20px',
-                  padding: '5px 12px',
-                  fontSize: '0.75rem',
-                  fontWeight: isSelected ? '700' : '500',
-                  color: isSelected ? '#ffffff' : 'var(--text-muted)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* Populære ruter */}
+      <div className="no-scrollbar" style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '2px' }}>
+        {PRESET_ROUTES.map((p, idx) => {
+          const isSelected = fromInput === p.from && toInput === p.to;
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => handleSelectPreset(p)}
+              style={{
+                background: isSelected ? 'var(--bg-card-hover)' : 'var(--bg-inset)',
+                border: `1px solid ${isSelected ? 'var(--border-strong)' : 'var(--border-subtle)'}`,
+                borderRadius: '999px',
+                padding: '6px 12px',
+                fontSize: '0.74rem',
+                fontWeight: isSelected ? '800' : '600',
+                color: isSelected ? 'var(--text-main)' : 'var(--text-muted)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
+              }}
+            >
+              {p.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Rute Input Felter (Fra / Til) */}
+      {/* Fra / Til inputs */}
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: '1fr auto 1fr',
           gap: '10px',
-          alignItems: 'center',
-          marginBottom: '16px'
+          alignItems: 'end'
         }}
-        className="route-inputs-grid"
       >
-        {/* Fra input */}
         <div style={{ position: 'relative' }}>
-          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-            <MapPin size={12} color="#10b981" />
-            <span>Fra (Startsted):</span>
+          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
+            <MapPin size={12} color="var(--ev-primary)" />
+            <span>Fra (Start)</span>
           </label>
           <input
             type="text"
+            className="field-input"
             value={fromInput}
             onChange={(e) => handleSearchSuggestions(e.target.value, 'from')}
-            placeholder="f.eks. København eller gadenavn"
-            style={{
-              width: '100%',
-              background: 'rgba(0, 0, 0, 0.35)',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              borderRadius: '12px',
-              padding: '10px 14px',
-              color: '#ffffff',
-              fontSize: '0.88rem',
-              fontWeight: '600'
-            }}
+            placeholder="F.eks. København"
           />
           {fromSuggestions.length > 0 && (
             <div
@@ -390,12 +336,12 @@ export default function TripCostCalculator({
                 top: '100%',
                 left: 0,
                 right: 0,
-                background: '#181e29',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
+                background: 'var(--modal-bg)',
+                border: '1px solid var(--border-strong)',
                 borderRadius: '10px',
                 zIndex: 1000,
                 marginTop: '4px',
-                boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+                boxShadow: 'var(--card-shadow)',
                 maxHeight: '180px',
                 overflowY: 'auto'
               }}
@@ -407,14 +353,12 @@ export default function TripCostCalculator({
                   style={{
                     padding: '8px 12px',
                     fontSize: '0.8rem',
-                    color: '#ffffff',
-                    borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                    color: 'var(--text-main)',
+                    borderBottom: '1px solid var(--border-subtle)',
                     cursor: 'pointer'
                   }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(6, 182, 212, 0.2)'}
-                  onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                 >
-                  <div style={{ fontWeight: '600' }}>{item.name}</div>
+                  <div style={{ fontWeight: '700' }}>{item.name}</div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.detail}</div>
                 </div>
               ))}
@@ -422,52 +366,37 @@ export default function TripCostCalculator({
           )}
         </div>
 
-        {/* Byt om knap */}
-        <div style={{ paddingTop: '18px' }}>
-          <button
-            onClick={handleSwapLocations}
-            title="Byt om på start og slut"
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              background: 'rgba(255, 255, 255, 0.06)',
-              border: '1px solid rgba(255, 255, 255, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#22d3ee',
-              cursor: 'pointer',
-              transition: 'transform 0.2s ease'
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.transform = 'rotate(180deg)'}
-            onMouseLeave={(e) => e.currentTarget.style.transform = 'rotate(0deg)'}
-          >
-            <ArrowRightLeft size={16} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleSwapLocations}
+          title="Byt om på start og slut"
+          style={{
+            width: '38px',
+            height: '38px',
+            borderRadius: '50%',
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-strong)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--text-main)',
+            cursor: 'pointer'
+          }}
+        >
+          <ArrowRightLeft size={15} />
+        </button>
 
-        {/* Til input */}
         <div style={{ position: 'relative' }}>
-          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-            <MapPin size={12} color="#ec4899" />
-            <span>Til (Destination):</span>
+          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
+            <MapPin size={12} color="var(--petrol-primary)" />
+            <span>Til (Mål)</span>
           </label>
           <input
             type="text"
+            className="field-input"
             value={toInput}
             onChange={(e) => handleSearchSuggestions(e.target.value, 'to')}
-            placeholder="f.eks. Aarhus eller gadenavn"
-            style={{
-              width: '100%',
-              background: 'rgba(0, 0, 0, 0.35)',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              borderRadius: '12px',
-              padding: '10px 14px',
-              color: '#ffffff',
-              fontSize: '0.88rem',
-              fontWeight: '600'
-            }}
+            placeholder="F.eks. Aarhus"
           />
           {toSuggestions.length > 0 && (
             <div
@@ -476,12 +405,12 @@ export default function TripCostCalculator({
                 top: '100%',
                 left: 0,
                 right: 0,
-                background: '#181e29',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
+                background: 'var(--modal-bg)',
+                border: '1px solid var(--border-strong)',
                 borderRadius: '10px',
                 zIndex: 1000,
                 marginTop: '4px',
-                boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+                boxShadow: 'var(--card-shadow)',
                 maxHeight: '180px',
                 overflowY: 'auto'
               }}
@@ -493,14 +422,12 @@ export default function TripCostCalculator({
                   style={{
                     padding: '8px 12px',
                     fontSize: '0.8rem',
-                    color: '#ffffff',
-                    borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                    color: 'var(--text-main)',
+                    borderBottom: '1px solid var(--border-subtle)',
                     cursor: 'pointer'
                   }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(236, 72, 153, 0.2)'}
-                  onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                 >
-                  <div style={{ fontWeight: '600' }}>{item.name}</div>
+                  <div style={{ fontWeight: '700' }}>{item.name}</div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{item.detail}</div>
                 </div>
               ))}
@@ -509,246 +436,212 @@ export default function TripCostCalculator({
         </div>
       </div>
 
-      {/* Rute Options Row: Tur/Retur Switch + Distance & Tid Info */}
+      {/* Tur/Retur + Afstand + Manuel slider */}
       <div
         style={{
-          background: 'rgba(255, 255, 255, 0.03)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          borderRadius: '14px',
-          padding: '12px 16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '16px'
-        }}
-      >
-        {/* Tur / Retur Switch */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            onClick={() => setIsRoundTrip(false)}
-            style={{
-              background: !isRoundTrip ? 'rgba(6, 182, 212, 0.25)' : 'transparent',
-              border: !isRoundTrip ? '1px solid #22d3ee' : '1px solid rgba(255, 255, 255, 0.1)',
-              color: !isRoundTrip ? '#ffffff' : 'var(--text-muted)',
-              borderRadius: '8px',
-              padding: '6px 12px',
-              fontSize: '0.78rem',
-              fontWeight: '700',
-              cursor: 'pointer'
-            }}
-          >
-            Enkelt tur
-          </button>
-          <button
-            onClick={() => setIsRoundTrip(true)}
-            style={{
-              background: isRoundTrip ? 'rgba(6, 182, 212, 0.25)' : 'transparent',
-              border: isRoundTrip ? '1px solid #22d3ee' : '1px solid rgba(255, 255, 255, 0.1)',
-              color: isRoundTrip ? '#ffffff' : 'var(--text-muted)',
-              borderRadius: '8px',
-              padding: '6px 12px',
-              fontSize: '0.78rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            <RotateCcw size={13} />
-            <span>Tur / Retur (2x)</span>
-          </button>
-        </div>
-
-        {/* Distance & Tid display */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div>
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>
-              Samlet køreafstand:
-            </span>
-            <span style={{ fontSize: '1.1rem', fontWeight: '800', color: '#22d3ee' }}>
-              {formatKm(effectiveKm)}
-            </span>
-          </div>
-
-          <div style={{ height: '24px', width: '1px', background: 'rgba(255, 255, 255, 0.15)' }} />
-
-          <div>
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'block' }}>
-              Estimeret køretid:
-            </span>
-            <span style={{ fontSize: '0.92rem', fontWeight: '700', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <Clock size={13} color="var(--text-muted)" />
-              {isRoundTrip
-                ? `${Math.floor(distanceKm * 2 / 85)} t ${Math.round(((distanceKm * 2 / 85) % 1) * 60)} min`
-                : durationText}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Valgfrit: Manuel justering af km (hvis man vil eksperimentere frit) */}
-      <div style={{ marginBottom: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Sliders size={12} />
-            <span>Eller juster distance manuelt:</span>
-          </span>
-          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#22d3ee' }}>
-            {baseKm} km {isRoundTrip ? `(i alt ${effectiveKm} km retur)` : ''}
-          </span>
-        </div>
-        <input
-          type="range"
-          min="10"
-          max="1000"
-          step="5"
-          value={baseKm}
-          onChange={(e) => {
-            setIsManualKm(true);
-            setManualKm(Number(e.target.value));
-          }}
-          style={{ width: '100%', accentColor: '#22d3ee' }}
-        />
-      </div>
-
-      {/* Ladescenarie valg (Hjemmeladning vs. Lynlader) */}
-      <div
-        style={{
-          background: 'rgba(0, 0, 0, 0.25)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
+          background: 'var(--bg-inset)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: '12px',
-          padding: '10px 14px',
-          marginBottom: '18px'
+          padding: '12px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px'
         }}
       >
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-          Hvor lader du til denne tur?
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => setIsRoundTrip(false)}
+              style={{
+                background: !isRoundTrip ? 'var(--bg-card)' : 'transparent',
+                border: `1px solid ${!isRoundTrip ? 'var(--border-strong)' : 'var(--border-subtle)'}`,
+                color: !isRoundTrip ? 'var(--text-main)' : 'var(--text-muted)',
+                borderRadius: '8px',
+                padding: '6px 12px',
+                fontSize: '0.76rem',
+                fontWeight: '700',
+                cursor: 'pointer'
+              }}
+            >
+              Enkelt tur
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsRoundTrip(true)}
+              style={{
+                background: isRoundTrip ? 'var(--bg-card)' : 'transparent',
+                border: `1px solid ${isRoundTrip ? 'var(--border-strong)' : 'var(--border-subtle)'}`,
+                color: isRoundTrip ? 'var(--text-main)' : 'var(--text-muted)',
+                borderRadius: '8px',
+                padding: '6px 12px',
+                fontSize: '0.76rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              <RotateCcw size={13} />
+              <span>Tur / Retur (2×)</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Afstand</span>
+              <span style={{ fontSize: '1.05rem', fontWeight: '900', color: 'var(--text-main)' }}>
+                {isLoadingRoute ? '...' : formatKm(effectiveKm)}
+              </span>
+            </div>
+            <div style={{ height: '24px', width: '1px', background: 'var(--border-subtle)' }} />
+            <div>
+              <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'block' }}>Køretid</span>
+              <span style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--text-main)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Clock size={13} color="var(--text-muted)" />
+                {isRoundTrip
+                  ? `${Math.floor((distanceKm * 2) / 85)} t ${Math.round((((distanceKm * 2) / 85) % 1) * 60)} min`
+                  : durationText}
+              </span>
+            </div>
+          </div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
-          <button
-            onClick={() => setChargingMode('home')}
-            style={{
-              background: chargingMode === 'home' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-              border: chargingMode === 'home' ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '10px',
-              padding: '8px',
-              color: chargingMode === 'home' ? '#ffffff' : 'var(--text-muted)',
-              fontSize: '0.76rem',
-              fontWeight: '600',
-              textAlign: 'left',
-              cursor: 'pointer'
-            }}
-          >
-            <div style={{ color: '#34d399', fontWeight: '700' }}>Hjemmeladning</div>
-            <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>{homeElectricityPrice.toFixed(2)} kr./kWh</div>
-          </button>
 
-          <button
-            onClick={() => setChargingMode('mixed')}
-            style={{
-              background: chargingMode === 'mixed' ? 'rgba(6, 182, 212, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-              border: chargingMode === 'mixed' ? '1px solid #22d3ee' : '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '10px',
-              padding: '8px',
-              color: chargingMode === 'mixed' ? '#ffffff' : 'var(--text-muted)',
-              fontSize: '0.76rem',
-              fontWeight: '600',
-              textAlign: 'left',
-              cursor: 'pointer'
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <Sliders size={12} />
+              <span>Justér distance manuelt</span>
+            </span>
+            <b style={{ color: 'var(--text-main)' }}>{Math.round(baseKm)} km enkelt</b>
+          </div>
+          <input
+            type="range"
+            min="10"
+            max="1000"
+            step="5"
+            value={baseKm}
+            onChange={(e) => {
+              setIsManualKm(true);
+              setManualKm(Number(e.target.value));
             }}
-          >
-            <div style={{ color: '#22d3ee', fontWeight: '700' }}>Blandet kørsel</div>
-            <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>40% hjemme / 60% lyn</div>
-          </button>
-
-          <button
-            onClick={() => setChargingMode('fast')}
-            style={{
-              background: chargingMode === 'fast' ? 'rgba(236, 72, 153, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-              border: chargingMode === 'fast' ? '1px solid #ec4899' : '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '10px',
-              padding: '8px',
-              color: chargingMode === 'fast' ? '#ffffff' : 'var(--text-muted)',
-              fontSize: '0.76rem',
-              fontWeight: '600',
-              textAlign: 'left',
-              cursor: 'pointer'
-            }}
-          >
-            <div style={{ color: '#f472b6', fontWeight: '700' }}>Lynlader på farten</div>
-            <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>{fastChargePrice.toFixed(2)} kr./kWh</div>
-          </button>
+          />
         </div>
       </div>
 
-      {/* RESULTAT HERO BOX: BESPARELSE PÅ TUREN */}
+      {/* Ladescenarie */}
       <div
         style={{
-          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.12))',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
-          borderRadius: '16px',
-          padding: '16px 20px',
-          marginBottom: '18px',
+          background: 'var(--bg-inset)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: '12px',
+          padding: '12px'
+        }}
+      >
+        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+          Elbilens ladestrategi på turen
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+          {[
+            { id: 'home', title: 'Hjemmeladning', sub: formatPricePerKwh(homeElectricityPrice) },
+            { id: 'mixed', title: 'Blandet kørsel', sub: '40% hjemme / 60% lyn' },
+            { id: 'fast', title: 'Lynlader på ruten', sub: formatPricePerKwh(fastChargePrice) }
+          ].map((opt) => {
+            const active = chargingMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setChargingMode(opt.id)}
+                style={{
+                  background: active ? 'var(--ev-bg-soft)' : 'var(--bg-card)',
+                  border: `1px solid ${active ? 'var(--ev-primary)' : 'var(--border-subtle)'}`,
+                  borderRadius: '10px',
+                  padding: '8px 10px',
+                  textAlign: 'left',
+                  cursor: 'pointer'
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: active ? 'var(--ev-text)' : 'var(--text-main)' }}>
+                  {opt.title}
+                </div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  {opt.sub}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Resultat-banner */}
+      <div
+        style={{
+          background: isEvCheaperTrip ? 'var(--ev-bg-soft)' : 'var(--petrol-bg-soft)',
+          border: `1px solid ${isEvCheaperTrip ? 'var(--ev-border)' : 'var(--petrol-border)'}`,
+          borderRadius: '14px',
+          padding: '14px 16px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '14px',
-          boxShadow: '0 8px 30px rgba(16, 185, 129, 0.15)'
+          gap: '12px'
         }}
       >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#34d399', fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            <Sparkles size={15} />
-            <span>Besparelse på denne tur</span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: isEvCheaperTrip ? 'var(--ev-text)' : 'var(--petrol-text)',
+              fontSize: '0.74rem',
+              fontWeight: '800',
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em'
+            }}
+          >
+            <Trophy size={14} />
+            <span>{isEvCheaperTrip ? 'Elbilen er billigst på turen' : 'Benzinbilen er billigst på turen'}</span>
           </div>
-          <div style={{ fontSize: '1.85rem', fontWeight: '900', color: '#ffffff', margin: '2px 0' }}>
-            {formatCurrency(savings)}
+          <div style={{ fontSize: '1.7rem', fontWeight: '900', color: 'var(--text-main)', marginTop: '2px' }}>
+            {formatCurrency(absSavings)} sparet
           </div>
-          <div style={{ fontSize: '0.8rem', color: '#34d399', fontWeight: '600' }}>
-            Du sparer {savingsPercent}% i brændstofudgifter på denne rute!
+          <div style={{ fontSize: '0.78rem', fontWeight: '700', color: isEvCheaperTrip ? 'var(--ev-text)' : 'var(--petrol-text)' }}>
+            {savingsPercent}% lavere brændstofudgift på denne rute
           </div>
         </div>
 
-        {/* Hurtig visning af CO2 besparelse */}
         <div
           style={{
-            background: 'rgba(0, 0, 0, 0.3)',
-            borderRadius: '12px',
-            padding: '10px 14px',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
+            background: 'var(--bg-card)',
+            border: '1px solid var(--ev-border)',
+            borderRadius: '10px',
+            padding: '10px 12px',
             display: 'flex',
             alignItems: 'center',
-            gap: '10px'
+            gap: '9px'
           }}
         >
-          <Leaf size={22} color="#10b981" />
+          <Leaf size={20} color="var(--ev-primary)" />
           <div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Mindre CO2 udledning:</div>
-            <div style={{ fontSize: '1.05rem', fontWeight: '800', color: '#34d399' }}>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>CO₂-besparelse med elbil</div>
+            <div style={{ fontSize: '1rem', fontWeight: '900', color: 'var(--ev-text)' }}>
               -{co2SavedKg.toFixed(1)} kg CO₂
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2-KOLONNE SAMMENLIGNING FOR TUREN */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '14px',
-          marginBottom: '18px'
-        }}
-      >
-        {/* Elbil Boks */}
+      {/* Side-om-side tursammenligning: Elbil (Grøn) vs Benzin (Rød) */}
+      <div className="duel-grid" style={{ gap: '12px' }}>
+        {/* ELBIL (GRØN) */}
         <div
           style={{
-            background: 'rgba(6, 182, 212, 0.06)',
-            border: '1px solid rgba(6, 182, 212, 0.25)',
+            background: 'var(--ev-bg-soft)',
+            border: '1px solid var(--ev-border)',
+            borderLeft: '4px solid var(--ev-primary)',
             borderRadius: '14px',
             padding: '14px',
             display: 'flex',
@@ -756,51 +649,53 @@ export default function TripCostCalculator({
             gap: '8px'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Zap size={16} color="#22d3ee" />
-              <span style={{ fontWeight: '800', fontSize: '0.92rem', color: '#ffffff' }}>
-                {currentEv.name}
-              </span>
-            </div>
-            <span style={{ fontSize: '0.72rem', background: 'rgba(6, 182, 212, 0.2)', color: '#22d3ee', padding: '2px 8px', borderRadius: '12px', fontWeight: '700' }}>
-              Elbil
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span className="badge-ev">
+              <Zap size={10} />
+              <span>Elbil</span>
+            </span>
+            <span style={{ fontSize: '0.74rem', fontWeight: '700', color: 'var(--text-muted)' }}>
+              {formatPricePerKm(evCostPerKm)}
             </span>
           </div>
 
-          <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#22d3ee' }}>
+          <div style={{ fontWeight: '800', fontSize: '0.94rem', color: 'var(--text-main)' }}>
+            {currentEv.name}
+          </div>
+
+          <div style={{ fontSize: '1.5rem', fontWeight: '900', color: 'var(--ev-text)' }}>
             {formatCurrency(evTripCost)}
           </div>
 
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-            <div>Strømforbrug: <b>{evKwhNeeded.toFixed(1)} kWh</b> ({kmPerKwh} km/kWh)</div>
-            <div>Pris pr. km: <b>{formatPricePerKm(evCostPerKm)}</b></div>
-            <div>Gns. strømpris: <b>{effectiveTripKwhPrice.toFixed(2)} kr./kWh</b></div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <div>Strømforbrug: <b style={{ color: 'var(--text-main)' }}>{evKwhNeeded.toFixed(1)} kWh</b> ({kmPerKwh} km/kWh)</div>
+            <div>Gns. ladepris: <b style={{ color: 'var(--text-main)' }}>{formatPricePerKwh(effectiveTripKwhPrice)}</b></div>
           </div>
 
-          {/* Ladestop information */}
           <div
             style={{
-              marginTop: '6px',
+              marginTop: '4px',
               paddingTop: '8px',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              borderTop: '1px solid var(--ev-border)',
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
               fontSize: '0.74rem',
-              color: chargeStops === 0 ? '#34d399' : '#f59e0b'
+              fontWeight: '700',
+              color: 'var(--ev-text)'
             }}
           >
-            {chargeStops === 0 ? <CheckCircle2 size={15} /> : <BatteryCharging size={15} />}
+            {chargeStops === 0 ? <CheckCircle2 size={14} /> : <BatteryCharging size={14} />}
             <span>{chargeStopText}</span>
           </div>
         </div>
 
-        {/* Benzinbil Boks */}
+        {/* BENZINBIL (RØD) */}
         <div
           style={{
-            background: 'rgba(244, 63, 94, 0.06)',
-            border: '1px solid rgba(244, 63, 94, 0.25)',
+            background: 'var(--petrol-bg-soft)',
+            border: '1px solid var(--petrol-border)',
+            borderLeft: '4px solid var(--petrol-primary)',
             borderRadius: '14px',
             padding: '14px',
             display: 'flex',
@@ -808,59 +703,60 @@ export default function TripCostCalculator({
             gap: '8px'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Fuel size={16} color="#fb7185" />
-              <span style={{ fontWeight: '800', fontSize: '0.92rem', color: '#ffffff' }}>
-                {currentPetrol.name}
-              </span>
-            </div>
-            <span style={{ fontSize: '0.72rem', background: 'rgba(244, 63, 94, 0.2)', color: '#fb7185', padding: '2px 8px', borderRadius: '12px', fontWeight: '700' }}>
-              Benzinbil
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span className="badge-petrol">
+              <Fuel size={10} />
+              <span>Benzin</span>
+            </span>
+            <span style={{ fontSize: '0.74rem', fontWeight: '700', color: 'var(--text-muted)' }}>
+              {formatPricePerKm(petrolCostPerKm)}
             </span>
           </div>
 
-          <div style={{ fontSize: '1.45rem', fontWeight: '900', color: '#fb7185' }}>
+          <div style={{ fontWeight: '800', fontSize: '0.94rem', color: 'var(--text-main)' }}>
+            {currentPetrol.name}
+          </div>
+
+          <div style={{ fontSize: '1.5rem', fontWeight: '900', color: 'var(--petrol-text)' }}>
             {formatCurrency(petrolTripCost)}
           </div>
 
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-            <div>Benzinforbrug: <b>{petrolLitersNeeded.toFixed(1)} liter</b> ({kmPerLitre} km/l)</div>
-            <div>Pris pr. km: <b>{formatPricePerKm(petrolCostPerKm)}</b></div>
-            <div>Benzinpris: <b>{petrolPrice.toFixed(2)} kr./l</b></div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <div>Benzinforbrug: <b style={{ color: 'var(--text-main)' }}>{petrolLitersNeeded.toFixed(1)} liter</b> ({kmPerLitre} km/l)</div>
+            <div>Pumpepris: <b style={{ color: 'var(--text-main)' }}>{formatPricePerLitre(petrolPrice)}</b></div>
           </div>
 
           <div
             style={{
-              marginTop: '6px',
+              marginTop: '4px',
               paddingTop: '8px',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              borderTop: '1px solid var(--petrol-border)',
               fontSize: '0.74rem',
-              color: 'var(--text-muted)'
+              fontWeight: '700',
+              color: isEvCheaperTrip ? 'var(--petrol-text)' : 'var(--ev-text)'
             }}
           >
-            Merpris pr. tur: <b style={{ color: '#fb7185' }}>+{formatCurrency(savings)}</b>
+            {isEvCheaperTrip
+              ? `Merudgift i benzin på turen: +${formatCurrency(absSavings)}`
+              : `Besparelse med benzin på turen: ${formatCurrency(absSavings)}`}
           </div>
         </div>
       </div>
 
-      {/* RUTEKORT (OPENSTREETMAP) */}
+      {/* Kort */}
       {showMap && (
-        <div style={{ marginTop: '14px' }}>
+        <div>
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
               justifyContent: 'space-between',
-              marginBottom: '8px',
+              marginBottom: '6px',
               fontSize: '0.74rem',
               color: 'var(--text-muted)'
             }}
           >
-            <span>Kørevej via OpenStreetMap (OSRM):</span>
-            <span>
-              {fromInput} ➔ {toInput} ({formatKm(distanceKm)})
-            </span>
+            <span>Rute via OpenStreetMap:</span>
+            <span>{fromInput} ➔ {toInput} ({formatKm(distanceKm)})</span>
           </div>
 
           <RouteMap
@@ -877,13 +773,13 @@ export default function TripCostCalculator({
       {routeError && (
         <div
           style={{
-            marginTop: '12px',
-            background: 'rgba(239, 68, 68, 0.15)',
-            border: '1px solid rgba(239, 68, 68, 0.4)',
+            background: 'var(--petrol-bg-soft)',
+            border: '1px solid var(--petrol-border)',
             borderRadius: '10px',
             padding: '10px 14px',
-            color: '#fca5a5',
-            fontSize: '0.78rem',
+            color: 'var(--petrol-text)',
+            fontSize: '0.8rem',
+            fontWeight: '600',
             display: 'flex',
             alignItems: 'center',
             gap: '8px'

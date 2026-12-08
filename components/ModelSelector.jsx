@@ -1,809 +1,453 @@
 'use client';
 
-import React, { useState } from 'react';
-import { formatCurrency } from '../utils/formatters';
-import { 
-  Zap, 
-  Fuel, 
-  Sliders, 
-  Check, 
-  Car, 
-  Sparkles, 
-  RotateCcw,
-  CheckCircle2,
-  Info,
-  ShieldCheck,
-  Wrench,
-  DollarSign
+import React, { useState, useMemo, useEffect } from 'react';
+import { formatCurrency, formatNumber } from '../utils/formatters';
+import {
+  Zap,
+  Fuel,
+  Search,
+  Sliders,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  RotateCcw
 } from 'lucide-react';
 import LicensePlateLookup from './LicensePlateLookup';
 
-export default function ModelSelector({
-  selectedEv,
-  onSelectEv,
-  selectedPetrol,
-  onSelectPetrol,
-  activeTab,
-  onTabChange,
-  isCustomEv,
-  onToggleCustomEv,
-  isCustomPetrol,
-  onToggleCustomPetrol,
-  customEv,
-  onUpdateCustomEv,
-  customPetrol,
-  onUpdateCustomPetrol,
-  onApplyCarFromPlate
+const CATEGORIES = ['Alle', 'SUV', 'Hatchback', 'Sedan', 'Stationcar'];
+
+function CarColumn({
+  side, // 'ev' | 'petrol'
+  cars = [],
+  activeCar,
+  isCustom,
+  onSelectPreset,
+  onUpdateField,
+  onResetToPreset,
+  isHiddenOnMobile
 }) {
-  // Overordnet visningstilstand: 'plate' (Nummerplade) eller 'custom' (Konfigurer selv)
-  const [activeMode, setActiveMode] = useState('plate');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('Alle');
+  const [showCustomEditor, setShowCustomEditor] = useState(isCustom);
 
-  // Nuværende viste biler
-  const currentEvInfo = isCustomEv ? customEv : selectedEv;
-  const currentPetrolInfo = isCustomPetrol ? customPetrol : selectedPetrol;
+  useEffect(() => {
+    if (isCustom && activeCar?.id?.startsWith('plate_')) {
+      setShowCustomEditor(true);
+    }
+  }, [isCustom, activeCar?.id]);
 
-  const handleSelectCarType = (type) => {
-    onTabChange(type);
-    setActiveMode('custom');
-  };
+  const isEv = side === 'ev';
+  const accentText = isEv ? 'var(--ev-text)' : 'var(--petrol-text)';
+  const accentPrimary = isEv ? 'var(--ev-primary)' : 'var(--petrol-primary)';
+  const accentSoft = isEv ? 'var(--ev-bg-soft)' : 'var(--petrol-bg-soft)';
+  const accentBorder = isEv ? 'var(--ev-border)' : 'var(--petrol-border)';
+
+  const filteredCars = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return cars.filter((car) => {
+      const matchesCat =
+        selectedCategory === 'Alle' ||
+        (car.category || '').toLowerCase() === selectedCategory.toLowerCase();
+      const matchesSearch =
+        !q ||
+        car.name.toLowerCase().includes(q) ||
+        (car.brand || '').toLowerCase().includes(q) ||
+        (car.subtitle || '').toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [cars, searchQuery, selectedCategory]);
+
+  const consumptionValue = isEv ? activeCar.kmPerKwh : activeCar.kmPerLitre;
+  const consumptionUnit = isEv ? 'km/kWh' : 'km/l';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '0 16px' }}>
-      
-      {/* 1. STATUS BAR: AKTUELT VALGTE BILER I BEREGNINGEN */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-        gap: '10px',
-        background: 'var(--box-inset-bg)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '12px 14px'
-      }}>
-        {/* Elbil Boks */}
-        <div 
-          onClick={() => handleSelectCarType('ev')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            padding: '10px 12px',
-            borderRadius: 'var(--radius-md)',
-            background: activeTab === 'ev' && activeMode === 'custom' ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-card)',
-            border: '1px solid ' + (activeTab === 'ev' ? 'var(--ev-primary)' : 'var(--border-subtle)'),
-            cursor: 'pointer',
-            transition: 'all 0.2s ease'
-          }}
-          title="Klik for at konfigurere elbilen"
-        >
-          <div style={{
-            width: '40px', height: '40px', borderRadius: '10px',
-            background: 'var(--ev-gradient)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '1.25rem', color: '#ffffff', flexShrink: 0,
-            boxShadow: '0 4px 10px rgba(16, 185, 129, 0.3)'
-          }}>
-            {currentEvInfo.icon || '⚡'}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '0.68rem', textTransform: 'uppercase', fontWeight: '800', color: 'var(--ev-primary)', letterSpacing: '0.05em' }}>
-                Aktiv Elbil
-              </span>
-              {currentEvInfo.badge && (
-                <span style={{ fontSize: '0.62rem', background: 'rgba(16,185,129,0.2)', color: 'var(--ev-primary)', padding: '1px 5px', borderRadius: '4px', fontWeight: '700' }}>
-                  {currentEvInfo.badge}
-                </span>
-              )}
-            </div>
-            <div style={{ fontWeight: '800', fontSize: '0.92rem', color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {currentEvInfo.name}
-            </div>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-              {formatCurrency(currentEvInfo.price)} · {currentEvInfo.kmPerKwh} km/kWh · {currentEvInfo.halfYearTax} kr./h.år
-            </div>
-          </div>
+    <div className={`${isEv ? 'card-ev' : 'card-petrol'} ${isHiddenOnMobile ? 'mobile-hidden' : ''}`}>
+      {/* 1. AKTIV BIL HEADER */}
+      <div
+        style={{
+          background: accentSoft,
+          border: `1px solid ${accentBorder}`,
+          borderRadius: 'var(--radius-md)',
+          padding: '12px 14px',
+          marginBottom: '14px'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px' }}>
+          <span className={isEv ? 'badge-ev' : 'badge-petrol'}>
+            {isEv ? <Zap size={10} /> : <Fuel size={10} />}
+            <span>{isEv ? 'Aktiv Elbil' : 'Aktiv Benzinbil'}</span>
+          </span>
+          {isCustom && (
+            <span
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: '700',
+                color: accentText,
+                background: 'var(--bg-card)',
+                border: `1px solid ${accentBorder}`,
+                padding: '2px 7px',
+                borderRadius: '999px'
+              }}
+            >
+              {activeCar.badge || 'Tilpasset'}
+            </span>
+          )}
         </div>
 
-        {/* Benzinbil Boks */}
-        <div 
-          onClick={() => handleSelectCarType('petrol')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            padding: '10px 12px',
-            borderRadius: 'var(--radius-md)',
-            background: activeTab === 'petrol' && activeMode === 'custom' ? 'rgba(244, 63, 94, 0.15)' : 'var(--bg-card)',
-            border: '1px solid ' + (activeTab === 'petrol' ? 'var(--petrol-primary)' : 'var(--border-subtle)'),
-            cursor: 'pointer',
-            transition: 'all 0.2s ease'
-          }}
-          title="Klik for at konfigurere benzinbilen"
-        >
-          <div style={{
-            width: '40px', height: '40px', borderRadius: '10px',
-            background: 'var(--petrol-gradient)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '1.25rem', color: '#ffffff', flexShrink: 0,
-            boxShadow: '0 4px 10px rgba(244, 63, 94, 0.3)'
-          }}>
-            {currentPetrolInfo.icon || '⛽'}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '0.68rem', textTransform: 'uppercase', fontWeight: '800', color: 'var(--petrol-primary)', letterSpacing: '0.05em' }}>
-                Aktiv Benzinbil
-              </span>
-              {currentPetrolInfo.badge && (
-                <span style={{ fontSize: '0.62rem', background: 'rgba(244,63,94,0.2)', color: 'var(--petrol-primary)', padding: '1px 5px', borderRadius: '4px', fontWeight: '700' }}>
-                  {currentPetrolInfo.badge}
-                </span>
-              )}
-            </div>
-            <div style={{ fontWeight: '800', fontSize: '0.92rem', color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {currentPetrolInfo.name}
-            </div>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-              {formatCurrency(currentPetrolInfo.price)} · {currentPetrolInfo.kmPerLitre} km/l · {currentPetrolInfo.halfYearTax} kr./h.år
-            </div>
-          </div>
+        <div style={{ fontSize: '1.05rem', fontWeight: '900', color: 'var(--text-main)', marginBottom: '4px' }}>
+          {activeCar.name}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: '600' }}>
+          <span>Pris: <b style={{ color: 'var(--text-main)' }}>{formatCurrency(activeCar.price)}</b></span>
+          <span>•</span>
+          <span>Forbrug: <b style={{ color: accentText }}>{formatNumber(consumptionValue, 1)} {consumptionUnit}</b></span>
+          <span>•</span>
+          <span>Afgift: <b style={{ color: 'var(--text-main)' }}>{activeCar.halfYearTax} kr./h.år</b></span>
         </div>
       </div>
 
-      {/* 2. HOVED-NAVIGATION: DE 2 VALGMULIGHEDER */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: '8px',
-        background: 'var(--box-inset-bg)',
-        padding: '6px',
-        borderRadius: '14px',
-        border: '1px solid var(--border-subtle)'
-      }}>
-        <button
-          onClick={() => setActiveMode('plate')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            padding: '12px 10px',
-            borderRadius: '10px',
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: '800',
-            fontSize: '0.86rem',
-            transition: 'all 0.2s ease',
-            background: activeMode === 'plate' ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)' : 'transparent',
-            color: activeMode === 'plate' ? '#ffffff' : 'var(--text-muted)',
-            boxShadow: activeMode === 'plate' ? '0 4px 12px rgba(245, 158, 11, 0.35)' : 'none'
-          }}
-        >
-          <Car size={18} />
-          <span>Nummerpladeopslag (DMR)</span>
-        </button>
-
-        <button
-          onClick={() => setActiveMode('custom')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            padding: '12px 10px',
-            borderRadius: '10px',
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: '800',
-            fontSize: '0.86rem',
-            transition: 'all 0.2s ease',
-            background: activeMode === 'custom' ? 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)' : 'transparent',
-            color: activeMode === 'custom' ? '#ffffff' : 'var(--text-muted)',
-            boxShadow: activeMode === 'custom' ? '0 4px 12px rgba(99, 102, 241, 0.35)' : 'none'
-          }}
-        >
-          <Sliders size={18} />
-          <span>Konfigurer selv</span>
-        </button>
-      </div>
-
-      {/* 3. MODUS 1: NUMMERPLADEOPSLAG (DMR) */}
-      {activeMode === 'plate' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', animation: 'fadeIn 0.2s ease-in-out' }}>
-          <LicensePlateLookup
-            alwaysOpen={true}
-            onApplyCar={(car) => {
-              onApplyCarFromPlate(car);
-            }}
-            activeTab={activeTab}
-            onSwitchToCustom={() => setActiveMode('custom')}
+      {/* 2. SØG & FILTER I BILKATALOG */}
+      <div style={{ marginBottom: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ position: 'relative' }}>
+          <Search
+            size={15}
+            color="var(--text-dim)"
+            style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
           />
-
-          {/* Infoboks om Nummerpladeopslag */}
-          <div style={{
-            background: 'rgba(255, 255, 255, 0.03)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: '12px',
-            padding: '12px 14px',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '10px'
-          }}>
-            <Info size={18} color="#38bdf8" style={{ flexShrink: 0, marginTop: '2px' }} />
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: '1.4' }}>
-              <b style={{ color: '#ffffff' }}>Sådan virker det:</b> Indtast nummerpladen på din egen bil eller den bil, du overvejer at købe. Data som forbrug (WLTP), drivmiddel og grøn ejerafgift hentes direkte. Du kan efterfølgende trykke på <b>"Konfigurer selv"</b> for at justere købspris og forsikring.
-            </div>
-          </div>
+          <input
+            type="text"
+            className="field-input"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={isEv ? `Søg blandt ${cars.length} elbiler...` : `Søg blandt ${cars.length} benzinbiler...`}
+            style={{ paddingLeft: '34px' }}
+          />
         </div>
-      )}
 
-      {/* 4. MODUS 2: KONFIGURER SELV */}
-      {activeMode === 'custom' && (
-        <div style={{
+        <div className="no-scrollbar" style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
+          {CATEGORIES.map((cat) => {
+            const isActive = selectedCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: `1px solid ${isActive ? accentPrimary : 'var(--border-subtle)'}`,
+                  background: isActive ? accentSoft : 'var(--bg-inset)',
+                  color: isActive ? accentText : 'var(--text-muted)',
+                  fontSize: '0.72rem',
+                  fontWeight: isActive ? '800' : '600',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. LISTE OVER BILMODELLER */}
+      <div
+        style={{
+          maxHeight: '260px',
+          overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
-          animation: 'fadeIn 0.2s ease-in-out'
-        }}>
-          {/* Valg af hvilken bil der konfigureres */}
-          <div className="segmented-control">
-            <button
-              className={`segmented-btn ${activeTab === 'ev' ? 'active-ev' : ''}`}
-              onClick={() => onTabChange('ev')}
-            >
-              <Zap size={16} />
-              <span>Konfigurer Elbil</span>
-            </button>
-            <button
-              className={`segmented-btn ${activeTab === 'petrol' ? 'active-petrol' : ''}`}
-              onClick={() => onTabChange('petrol')}
-            >
-              <Fuel size={16} />
-              <span>Konfigurer Benzinbil</span>
-            </button>
+          gap: '6px',
+          paddingRight: '2px',
+          marginBottom: '14px'
+        }}
+      >
+        {filteredCars.length === 0 ? (
+          <div style={{ padding: '18px', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', background: 'var(--bg-inset)', borderRadius: '10px' }}>
+            Ingen biler matchede "{searchQuery}"
           </div>
+        ) : (
+          filteredCars.map((car) => {
+            const isSelected = !isCustom && activeCar.id === car.id;
+            return (
+              <button
+                key={car.id}
+                type="button"
+                onClick={() => onSelectPreset(car)}
+                style={{
+                  textAlign: 'left',
+                  width: '100%',
+                  background: isSelected ? accentSoft : 'var(--bg-inset)',
+                  border: `1px solid ${isSelected ? accentPrimary : 'var(--border-subtle)'}`,
+                  borderRadius: '10px',
+                  padding: '9px 11px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  transition: 'all 0.14s ease'
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span
+                      style={{
+                        fontSize: '0.84rem',
+                        fontWeight: '800',
+                        color: 'var(--text-main)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                      }}
+                    >
+                      {car.name}
+                    </span>
+                    {isSelected && <Check size={14} color={accentPrimary} style={{ flexShrink: 0 }} />}
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    {formatCurrency(car.price)} · {isEv ? `${car.kmPerKwh} km/kWh` : `${car.kmPerLitre} km/l`} · {car.halfYearTax} kr./h.år
+                  </div>
+                </div>
 
-          {/* Formular for Elbil */}
-          {activeTab === 'ev' && (
-            <div style={{
-              background: 'var(--box-inset-bg)',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '18px',
+                {car.badge && (
+                  <span
+                    style={{
+                      fontSize: '0.65rem',
+                      fontWeight: '700',
+                      padding: '2px 7px',
+                      borderRadius: '6px',
+                      background: isSelected ? accentPrimary : 'var(--bg-card)',
+                      color: isSelected ? '#ffffff' : 'var(--text-muted)',
+                      border: isSelected ? 'none' : '1px solid var(--border-subtle)',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0
+                    }}
+                  >
+                    {car.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      {/* 4. TILPAS SPECIFIKATIONER (FOLD-UD) */}
+      <div
+        style={{
+          borderTop: '1px solid var(--border-subtle)',
+          paddingTop: '12px'
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setShowCustomEditor((prev) => !prev)}
+          style={{
+            width: '100%',
+            background: showCustomEditor ? accentSoft : 'var(--bg-inset)',
+            border: `1px solid ${showCustomEditor ? accentBorder : 'var(--border-subtle)'}`,
+            borderRadius: '10px',
+            padding: '9px 12px',
+            color: showCustomEditor ? accentText : 'var(--text-main)',
+            fontSize: '0.8rem',
+            fontWeight: '700',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between'
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+            <Sliders size={14} />
+            <span>Tilpas pris, forbrug &amp; faste udgifter</span>
+          </span>
+          {showCustomEditor ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </button>
+
+        {showCustomEditor && (
+          <div
+            style={{
+              marginTop: '12px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '14px'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Zap size={20} color="var(--ev-primary)" />
-                  <span style={{ fontWeight: '800', fontSize: '1rem', color: 'var(--text-main)' }}>
-                    Specifikationer for Elbilen
-                  </span>
-                </div>
-                <span style={{ fontSize: '0.72rem', color: 'var(--ev-primary)', fontWeight: '700' }}>
-                  Live opdatering
-                </span>
+              gap: '10px',
+              animation: 'fadeIn 0.16s ease-out'
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
+                  Modelnavn
+                </label>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={activeCar.name}
+                  onChange={(e) => onUpdateField('name', e.target.value)}
+                />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Modelnavn
-                  </label>
-                  <input
-                    type="text"
-                    value={customEv.name}
-                    onChange={(e) => {
-                      onUpdateCustomEv({ ...customEv, name: e.target.value });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    placeholder="F.eks. Tesla Model Y"
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Købspris (kr.)
-                  </label>
-                  <input
-                    type="number"
-                    value={customEv.price}
-                    onChange={(e) => {
-                      onUpdateCustomEv({ ...customEv, price: Number(e.target.value) || 0 });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Forbrug (km/kWh)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={customEv.kmPerKwh}
-                    onChange={(e) => {
-                      onUpdateCustomEv({ ...customEv, kmPerKwh: Number(e.target.value) || 0 });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Grøn ejerafgift (kr./halvår)
-                  </label>
-                  <input
-                    type="number"
-                    value={customEv.halfYearTax}
-                    onChange={(e) => {
-                      onUpdateCustomEv({ ...customEv, halfYearTax: Number(e.target.value) || 0 });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Kaskoforsikring (kr./år)
-                  </label>
-                  <input
-                    type="number"
-                    value={customEv.insuranceYear}
-                    onChange={(e) => {
-                      onUpdateCustomEv({ ...customEv, insuranceYear: Number(e.target.value) || 0 });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Service & dæk (kr./år)
-                  </label>
-                  <input
-                    type="number"
-                    value={customEv.annualService}
-                    onChange={(e) => {
-                      onUpdateCustomEv({ ...customEv, annualService: Number(e.target.value) || 0 });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
+              <div>
+                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
+                  Købspris (kr.)
+                </label>
+                <input
+                  type="number"
+                  className="field-input"
+                  value={activeCar.price}
+                  onChange={(e) => onUpdateField('price', Number(e.target.value) || 0)}
+                />
               </div>
 
-              {/* Hurtige presets til elbil */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Indlæs standard:</span>
-                  <button
-                    onClick={() => {
-                      onUpdateCustomEv({
-                        id: 'preset_tesla_y',
-                        name: 'Tesla Model Y Long Range',
-                        type: 'ev',
-                        price: 349990,
-                        kmPerKwh: 5.9,
-                        halfYearTax: 420,
-                        annualService: 2000,
-                        insuranceYear: 7500,
-                        icon: '⚡',
-                        badge: 'SUV'
-                      });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '6px',
-                      padding: '3px 8px',
-                      fontSize: '0.68rem',
-                      color: 'var(--text-main)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Model Y
-                  </button>
-                  <button
-                    onClick={() => {
-                      onUpdateCustomEv({
-                        id: 'preset_id4',
-                        name: 'VW ID.4 Pro',
-                        type: 'ev',
-                        price: 334995,
-                        kmPerKwh: 5.6,
-                        halfYearTax: 420,
-                        annualService: 2400,
-                        insuranceYear: 7200,
-                        icon: '⚡',
-                        badge: 'SUV'
-                      });
-                      if (!isCustomEv) onToggleCustomEv();
-                    }}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '6px',
-                      padding: '3px 8px',
-                      fontSize: '0.68rem',
-                      color: 'var(--text-main)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    VW ID.4
-                  </button>
-                </div>
+              <div>
+                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
+                  Forbrug ({consumptionUnit})
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  className="field-input"
+                  value={consumptionValue}
+                  onChange={(e) => onUpdateField(isEv ? 'kmPerKwh' : 'kmPerLitre', Number(e.target.value) || 0)}
+                />
+              </div>
 
-                <button
-                  onClick={() => {
-                    onUpdateCustomEv({
-                      id: 'custom_ev',
-                      name: 'Min Elbil',
-                      type: 'ev',
-                      price: 320000,
-                      kmPerKwh: 5.8,
-                      halfYearTax: 420,
-                      annualService: 1800,
-                      insuranceYear: 7000,
-                      icon: '⚡',
-                      badge: 'Egen bil'
-                    });
-                    if (!isCustomEv) onToggleCustomEv();
-                  }}
-                  style={{
-                    background: 'transparent',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '6px',
-                    color: 'var(--text-muted)',
-                    padding: '4px 10px',
-                    fontSize: '0.72rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
-                  <RotateCcw size={12} />
-                  <span>Nulstil til basis</span>
-                </button>
+              <div>
+                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
+                  Ejerafgift (kr./halvår)
+                </label>
+                <input
+                  type="number"
+                  className="field-input"
+                  value={activeCar.halfYearTax}
+                  onChange={(e) => onUpdateField('halfYearTax', Number(e.target.value) || 0)}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
+                  Forsikring (kr./år)
+                </label>
+                <input
+                  type="number"
+                  className="field-input"
+                  value={activeCar.insuranceYear}
+                  onChange={(e) => onUpdateField('insuranceYear', Number(e.target.value) || 0)}
+                />
+              </div>
+
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '4px' }}>
+                  Service &amp; vedligehold (kr./år)
+                </label>
+                <input
+                  type="number"
+                  className="field-input"
+                  value={activeCar.annualService}
+                  onChange={(e) => onUpdateField('annualService', Number(e.target.value) || 0)}
+                />
               </div>
             </div>
-          )}
 
-          {/* Formular for Benzinbil */}
-          {activeTab === 'petrol' && (
-            <div style={{
-              background: 'var(--box-inset-bg)',
-              border: '1px solid rgba(244, 63, 94, 0.3)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '18px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Fuel size={20} color="var(--petrol-primary)" />
-                  <span style={{ fontWeight: '800', fontSize: '1rem', color: 'var(--text-main)' }}>
-                    Specifikationer for Benzinbilen
-                  </span>
-                </div>
-                <span style={{ fontSize: '0.72rem', color: 'var(--petrol-primary)', fontWeight: '700' }}>
-                  Live opdatering
-                </span>
-              </div>
+            {isCustom && (
+              <button
+                type="button"
+                onClick={onResetToPreset}
+                style={{
+                  alignSelf: 'flex-end',
+                  background: 'transparent',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '5px 10px',
+                  fontSize: '0.72rem',
+                  fontWeight: '700',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+              >
+                <RotateCcw size={12} />
+                <span>Brug standardbil fra katalog</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Modelnavn
-                  </label>
-                  <input
-                    type="text"
-                    value={customPetrol.name}
-                    onChange={(e) => {
-                      onUpdateCustomPetrol({ ...customPetrol, name: e.target.value });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    placeholder="F.eks. VW Golf TSI"
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
+export default function ModelSelector({
+  evCars = [],
+  petrolCars = [],
+  currentEv,
+  currentPetrol,
+  selectedEv,
+  selectedPetrol,
+  isCustomEv,
+  isCustomPetrol,
+  activeTab,
+  onTabChange,
+  onSelectEv,
+  onSelectPetrol,
+  onEditEvField,
+  onEditPetrolField,
+  onApplyCarFromPlate
+}) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* Top: Nummerpladeopslag (sammenklappelig) */}
+      <LicensePlateLookup onApplyCar={onApplyCarFromPlate} initialOpen={false} />
 
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Købspris (kr.)
-                  </label>
-                  <input
-                    type="number"
-                    value={customPetrol.price}
-                    onChange={(e) => {
-                      onUpdateCustomPetrol({ ...customPetrol, price: Number(e.target.value) || 0 });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
+      {/* Mobil-skifter: Grøn Elbil vs. Rød Benzinbil */}
+      <div className="segmented-control mobile-only">
+        <button
+          type="button"
+          className={`segmented-btn ${activeTab === 'ev' ? 'active-ev' : ''}`}
+          onClick={() => onTabChange('ev')}
+        >
+          <Zap size={15} />
+          <span>Elbil ({currentEv.name})</span>
+        </button>
+        <button
+          type="button"
+          className={`segmented-btn ${activeTab === 'petrol' ? 'active-petrol' : ''}`}
+          onClick={() => onTabChange('petrol')}
+        >
+          <Fuel size={15} />
+          <span>Benzin ({currentPetrol.name})</span>
+        </button>
+      </div>
 
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Forbrug (km/l)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={customPetrol.kmPerLitre}
-                    onChange={(e) => {
-                      onUpdateCustomPetrol({ ...customPetrol, kmPerLitre: Number(e.target.value) || 0 });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
+      {/* Side-om-side på Desktop: Venstre = Elbil (Grøn), Højre = Benzinbil (Rød) */}
+      <div className="duel-grid">
+        <CarColumn
+          side="ev"
+          cars={evCars}
+          activeCar={currentEv}
+          isCustom={isCustomEv}
+          onSelectPreset={onSelectEv}
+          onUpdateField={onEditEvField}
+          onResetToPreset={() => onSelectEv(selectedEv)}
+          isHiddenOnMobile={activeTab !== 'ev'}
+        />
 
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Grøn ejerafgift (kr./halvår)
-                  </label>
-                  <input
-                    type="number"
-                    value={customPetrol.halfYearTax}
-                    onChange={(e) => {
-                      onUpdateCustomPetrol({ ...customPetrol, halfYearTax: Number(e.target.value) || 0 });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Kaskoforsikring (kr./år)
-                  </label>
-                  <input
-                    type="number"
-                    value={customPetrol.insuranceYear}
-                    onChange={(e) => {
-                      onUpdateCustomPetrol({ ...customPetrol, insuranceYear: Number(e.target.value) || 0 });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px', fontWeight: '700' }}>
-                    Service & vedligehold (kr./år)
-                  </label>
-                  <input
-                    type="number"
-                    value={customPetrol.annualService}
-                    onChange={(e) => {
-                      onUpdateCustomPetrol({ ...customPetrol, annualService: Number(e.target.value) || 0 });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      width: '100%',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '9px 12px',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Hurtige presets til benzinbil */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Indlæs standard:</span>
-                  <button
-                    onClick={() => {
-                      onUpdateCustomPetrol({
-                        id: 'preset_golf',
-                        name: 'VW Golf 1.5 eTSI',
-                        type: 'petrol',
-                        price: 319995,
-                        kmPerLitre: 18.2,
-                        halfYearTax: 680,
-                        annualService: 4200,
-                        insuranceYear: 6800,
-                        icon: '⛽',
-                        badge: 'Hatchback'
-                      });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '6px',
-                      padding: '3px 8px',
-                      fontSize: '0.68rem',
-                      color: 'var(--text-main)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Golf 1.5 TSI
-                  </button>
-                  <button
-                    onClick={() => {
-                      onUpdateCustomPetrol({
-                        id: 'preset_peugeot_208',
-                        name: 'Peugeot 208 PureTech',
-                        type: 'petrol',
-                        price: 189990,
-                        kmPerLitre: 19.5,
-                        halfYearTax: 600,
-                        annualService: 3600,
-                        insuranceYear: 5800,
-                        icon: '⛽',
-                        badge: 'Minibil'
-                      });
-                      if (!isCustomPetrol) onToggleCustomPetrol();
-                    }}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '6px',
-                      padding: '3px 8px',
-                      fontSize: '0.68rem',
-                      color: 'var(--text-main)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    Peugeot 208
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => {
-                    onUpdateCustomPetrol({
-                      id: 'custom_petrol',
-                      name: 'Min Benzinbil',
-                      type: 'petrol',
-                      price: 280000,
-                      kmPerLitre: 16.5,
-                      halfYearTax: 780,
-                      annualService: 4500,
-                      insuranceYear: 6500,
-                      icon: '⛽',
-                      badge: 'Egen bil'
-                    });
-                    if (!isCustomPetrol) onToggleCustomPetrol();
-                  }}
-                  style={{
-                    background: 'transparent',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '6px',
-                    color: 'var(--text-muted)',
-                    padding: '4px 10px',
-                    fontSize: '0.72rem',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
-                  <RotateCcw size={12} />
-                  <span>Nulstil til basis</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
+        <CarColumn
+          side="petrol"
+          cars={petrolCars}
+          activeCar={currentPetrol}
+          isCustom={isCustomPetrol}
+          onSelectPreset={onSelectPetrol}
+          onUpdateField={onEditPetrolField}
+          onResetToPreset={() => onSelectPetrol(selectedPetrol)}
+          isHiddenOnMobile={activeTab !== 'petrol'}
+        />
+      </div>
     </div>
   );
 }
