@@ -6,14 +6,16 @@ import { formatNumber } from '../utils/formatters';
 
 export default function Header({
   dk1Price,
+  spotInklMoms,
   isLiveLoading,
   priceArea = 'DK1',
   theme = 'dark',
   onToggleTheme,
   onOpenPricesTab
 }) {
+  const shownPrice = spotInklMoms !== undefined && spotInklMoms !== null ? spotInklMoms : dk1Price;
   const displayPrice =
-    dk1Price !== undefined && dk1Price !== null ? formatNumber(Number(dk1Price), 2) : '0,00';
+    shownPrice !== undefined && shownPrice !== null ? formatNumber(Number(shownPrice), 2) : '0,00';
 
   return (
     <header
@@ -94,7 +96,7 @@ export default function Header({
         <button
           type="button"
           onClick={onOpenPricesTab}
-          title="Se og justér elpriser"
+          title="Ren elpris inkl. moms (uden afgifter/tariffer). Klik for at se fuld stikkontaktpris."
           style={{
             display: 'flex',
             alignItems: 'center',

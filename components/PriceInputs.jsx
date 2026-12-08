@@ -1,17 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Zap, RotateCcw, MapPin, Sliders, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
-import { formatPricePerKwh } from '../utils/formatters';
+import { Zap, RotateCcw, MapPin, Sliders, ChevronDown, ChevronUp, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { formatPricePerKwh, formatNumber } from '../utils/formatters';
 
 export default function PriceInputs({
   spotPriceDk1,
+  spotInklMoms,
   homePriceKwh,
   effectiveKwhPrice,
   homeSharePercent,
   onChangeHomeSharePercent,
   isLiveLoading,
   priceArea = 'DK1',
+  priceMeta = {},
   onChangePriceArea,
   onSpotPriceChange,
   isSpotManual,
@@ -25,30 +27,67 @@ export default function PriceInputs({
   const currentSpot = Math.max(0, spotPriceDk1);
   const baseBeforeVat = currentSpot + netTariff + stateTax;
   const vatAmount = Number((baseBeforeVat * 0.25).toFixed(2));
-  const spotProgress = Math.max(0, Math.min(100, (spotPriceDk1 / 2.5) * 100));
+  const calculatedSpotInklMoms =
+    spotInklMoms !== undefined ? spotInklMoms : Number((currentSpot * 1.25).toFixed(2));
+
+  const spotProgress = Math.max(0, Math.min(100, (spotPriceDk1 / 6.0) * 100));
   const homeShareProgress = ((homeSharePercent - 50) / 50) * 100;
 
   return (
     <div className="card-ev" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       {/* Top header & Stikkontaktpris */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-        <div>
-          <span className="badge-ev" style={{ marginBottom: '6px' }}>
-            <Zap size={10} />
-            <span>Elbil · Strømpris</span>
-          </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+            <span className="badge-ev">
+              <Zap size={10} />
+              <span>Elbil · Strømpris</span>
+            </span>
+
+            {!isLiveLoading && (
+              <span
+                style={{
+                  fontSize: '0.68rem',
+                  fontWeight: '700',
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  background: priceMeta?.isFallback ? 'var(--petrol-bg-soft)' : 'var(--bg-inset)',
+                  border: `1px solid ${priceMeta?.isFallback ? 'var(--petrol-border)' : 'var(--border-subtle)'}`,
+                  color: priceMeta?.isFallback ? 'var(--petrol-text)' : 'var(--text-muted)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}
+              >
+                {priceMeta?.isFallback && <AlertTriangle size={10} />}
+                <span>
+                  {isSpotManual
+                    ? 'Manuel spotpris'
+                    : priceMeta?.isFallback
+                    ? 'Backup-estimat'
+                    : `Live${priceMeta?.interval ? ` kl. ${priceMeta.interval}` : ''}`}
+                </span>
+              </span>
+            )}
+          </div>
+
           <h3 style={{ fontSize: '1.02rem', fontWeight: '800', color: 'var(--text-main)' }}>
             Elpris ({priceArea})
           </h3>
-          <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-            {isSpotManual ? 'Manuel spotpris valgt' : 'Live markedspris'} · Rå spot:{' '}
+          <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            Ren elpris (inkl. moms, uden afgifter):{' '}
             <b style={{ color: 'var(--text-main)' }}>
-              {isLiveLoading ? 'Henter...' : formatPricePerKwh(spotPriceDk1)}
+              {isLiveLoading ? 'Henter...' : formatPricePerKwh(calculatedSpotInklMoms)}
             </b>
+            {!isLiveLoading && (
+              <span style={{ color: 'var(--text-dim)' }}>
+                {' '}(ex. moms: {formatNumber(spotPriceDk1, 2)} kr.)
+              </span>
+            )}
           </p>
         </div>
 
-        <div style={{ textAlign: 'right' }}>
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
           <div style={{ fontSize: '1.45rem', fontWeight: '900', color: 'var(--ev-text)', letterSpacing: '-0.02em' }}>
             {formatPricePerKwh(homePriceKwh)}
           </div>
@@ -119,14 +158,14 @@ export default function PriceInputs({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '0.76rem', fontWeight: '700', color: 'var(--text-main)' }}>
-              Test rå spotpris
+              Rå spotpris (ex. moms)
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <input
                 type="number"
                 step="0.05"
                 min="-0.50"
-                max="5.00"
+                max="10.00"
                 value={spotPriceDk1}
                 onChange={(e) => onSpotPriceChange(parseFloat(e.target.value) || 0)}
                 className="field-input"
@@ -153,7 +192,7 @@ export default function PriceInputs({
                   }}
                 >
                   <RotateCcw size={11} />
-                  <span>Live ({liveSpotPrice?.toFixed(2)})</span>
+                  <span>Live ({formatNumber(liveSpotPrice ?? 0, 2)})</span>
                 </button>
               )}
             </div>
@@ -163,9 +202,9 @@ export default function PriceInputs({
             type="range"
             className="slider-ev"
             min="0"
-            max="2.50"
+            max="6.00"
             step="0.05"
-            value={Math.max(0, Math.min(2.5, spotPriceDk1))}
+            value={Math.max(0, Math.min(6.0, spotPriceDk1))}
             onChange={(e) => onSpotPriceChange(parseFloat(e.target.value))}
             style={{
               background: `linear-gradient(to right, var(--ev-primary) 0%, var(--ev-primary) ${spotProgress}%, var(--border-subtle) ${spotProgress}%, var(--border-subtle) 100%)`
@@ -254,8 +293,12 @@ export default function PriceInputs({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>1. Rå spotpris ({priceArea}):</span>
-              <b style={{ color: 'var(--text-main)' }}>{spotPriceDk1.toFixed(2)} kr.</b>
+              <span style={{ color: 'var(--text-muted)' }}>1. Rå spotpris ex. moms ({priceArea}):</span>
+              <b style={{ color: 'var(--text-main)' }}>{formatNumber(spotPriceDk1, 2)} kr.</b>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--text-muted)' }}>• Ren elpris inkl. 25% moms (uden afgift/tarif):</span>
+              <b style={{ color: 'var(--text-main)' }}>{formatNumber(calculatedSpotInklMoms, 2)} kr.</b>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--text-muted)' }}>2. Netselskab transport &amp; tarif:</span>
@@ -266,8 +309,8 @@ export default function PriceInputs({
               <b style={{ color: 'var(--ev-text)' }}>0,01 kr.</b>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--text-muted)' }}>4. Moms (25%):</span>
-              <b style={{ color: 'var(--text-main)' }}>+{vatAmount.toFixed(2)} kr.</b>
+              <span style={{ color: 'var(--text-muted)' }}>4. Samlet moms (25%):</span>
+              <b style={{ color: 'var(--text-main)' }}>+{formatNumber(vatAmount, 2)} kr.</b>
             </div>
             <div
               style={{

@@ -47,6 +47,7 @@ export default function Home() {
   const [liveSpotPrice, setLiveSpotPrice] = useState(DEFAULT_STANDARDS.defaultSpotPriceDk1Kwh);
   const [isSpotManual, setIsSpotManual] = useState(false);
   const [hourlyData, setHourlyData] = useState([]);
+  const [priceMeta, setPriceMeta] = useState({ source: '', interval: '', isFallback: false, resolution: '' });
   const [isLiveLoading, setIsLiveLoading] = useState(true);
   const [homeSharePercent, setHomeSharePercent] = useState(DEFAULT_STANDARDS.homeChargingPercent);
   const [showHourlyChart, setShowHourlyChart] = useState(false);
@@ -90,6 +91,12 @@ export default function Home() {
           if (data.hours) {
             setHourlyData(data.hours);
           }
+          setPriceMeta({
+            source: data.source || '',
+            interval: data.currentPrice?.interval || data.currentPrice?.hour || '',
+            isFallback: Boolean(data.isFallback),
+            resolution: data.currentPrice?.resolution || ''
+          });
         }
       } catch (err) {
         console.warn('Kunne ikke hente live elpris, anvender standard:', err);
@@ -212,6 +219,8 @@ export default function Home() {
   const kmPerKwh = currentEv.kmPerKwh || 5.8;
   const kmPerLitre = currentPetrol.kmPerLitre || 18.0;
 
+  const spotInklMoms = Number((Math.max(0, spotPriceDk1) * 1.25).toFixed(2));
+
   const homeElectricityPrice = calculateHomeElectricityPrice(
     spotPriceDk1,
     DEFAULT_STANDARDS.netTariffKwh,
@@ -250,6 +259,7 @@ export default function Home() {
       {/* 1. Header */}
       <Header
         dk1Price={spotPriceDk1}
+        spotInklMoms={spotInklMoms}
         isLiveLoading={isLiveLoading}
         priceArea={priceArea}
         theme={theme}
@@ -317,12 +327,14 @@ export default function Home() {
           <div className="duel-grid">
             <PriceInputs
               spotPriceDk1={spotPriceDk1}
+              spotInklMoms={spotInklMoms}
               homePriceKwh={homeElectricityPrice}
               effectiveKwhPrice={effectiveKwhPrice}
               homeSharePercent={homeSharePercent}
               onChangeHomeSharePercent={setHomeSharePercent}
               isLiveLoading={isLiveLoading}
               priceArea={priceArea}
+              priceMeta={priceMeta}
               onChangePriceArea={handlePriceAreaChange}
               onSpotPriceChange={handleSpotPriceChange}
               isSpotManual={isSpotManual}
